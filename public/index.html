@@ -740,14 +740,14 @@
   <div class="modal-box" style="max-width: 820px; padding: 1.5rem;">
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.85rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--border-color); flex-wrap: wrap;">
       <div>
-        <h3 style="margin: 0; color: #1e3a8a;">📋 실행·에러 진단 로그 (최근 50건)</h3>
+        <h3 style="margin: 0; color: #1e3a8a;">📋 실행·에러 진단 로그 (최근 200건)</h3>
         <p style="margin: 0.25rem 0 0; font-size: 0.82rem; color: var(--text-muted);">
           각 단계별 시도 모델, 방식(백그라운드/일반), HTTP 상태코드, 소요시간, 토큰량, 에러 전문이 클라우드에 자동 기록됩니다.
         </p>
       </div>
       <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
         <button class="btn btn-secondary" style="padding: 0.4rem 0.7rem; font-size: 0.82rem;" onclick="loadRunLogsFromFirebase(true)">🔄 새로고침</button>
-        <button class="btn btn-primary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;" onclick="copyRecentRunLogs()">📋 최근 10건 복사</button>
+        <button class="btn btn-primary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;" onclick="copyRecentRunLogs()">📋 최근 30건 복사</button>
         <button class="btn btn-secondary" style="padding: 0.4rem 0.7rem; font-size: 0.82rem; color: #b91c1c;" onclick="clearAllRunLogs()">🗑️ 비우기</button>
         <button class="btn btn-secondary" style="padding: 0.4rem 0.7rem; font-size: 0.82rem;" onclick="closeRunLogModal()">✕</button>
       </div>
@@ -1006,7 +1006,8 @@
 
   // ========== 3.5 실행·에러 진단 로그 영구 저장 및 뷰어 (Firebase story_hunter/run_logs + localStorage) ==========
   const RUN_LOGS_STORAGE_KEY = 'story_hunter_run_logs';
-  const MAX_RUN_LOGS = 50;
+  const MAX_RUN_LOGS = 200;
+  const COPY_RUN_LOG_COUNT = 30;
   let cachedRunLogs = [];
 
   function detectClientDevice() {
@@ -1218,9 +1219,9 @@
       alert('복사할 실행 로그가 없습니다.');
       return;
     }
-    const payload = JSON.stringify(cachedRunLogs.slice(0, 10), null, 2);
+    const payload = JSON.stringify(cachedRunLogs.slice(0, COPY_RUN_LOG_COUNT), null, 2);
     navigator.clipboard.writeText(payload).then(() => {
-      alert(`✅ 최근 실행 로그 ${Math.min(cachedRunLogs.length, 10)}건을 클립보드에 복사했습니다.`);
+      alert(`✅ 최근 실행 로그 ${Math.min(cachedRunLogs.length, COPY_RUN_LOG_COUNT)}건을 클립보드에 복사했습니다.`);
     }).catch(() => {
       alert('클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
     });
@@ -1959,6 +1960,36 @@
     if (clearBtn) clearBtn.disabled = disabled;
   }
 
+  function isNonJsonText(text) {
+    const t = String(text || '').trim();
+    return !t || !'{[`'.includes(t[0]);
+  }
+
+  // 치환 결과 JSON 파싱: 실패 시 설명문(거절)이면 명확한 오류, 문법 오류면 경량 모델(Hydrogen 쿼터 0회)로 수선
+  async function parseAdaptationWithRepair(apiKey, rawText, runTrace, usedModel) {
+    try {
+      return parseJsonSafely(rawText);
+    } catch (firstErr) {
+      const excerpt = String(rawText || '').slice(0, 600);
+      if (isNonJsonText(rawText)) {
+        recordRunAttempt(runTrace, { stage: 'step2-parse', model: usedModel, apiMode: 'parse', outcome: 'refusal', detail: excerpt });
+        throw new Error(`모델이 JSON 대신 설명문(거절성 응답)을 반환했습니다: ${excerpt.slice(0, 200)}`);
+      }
+      try {
+        const repairPrompt = "아래 텍스트는 문법 오류(이스케이프되지 않은 따옴표, 누락된 쉼표/괄호 등)가 있는 JSON입니다.\n" +
+          "내용(문장, 키, 값)은 절대 요약하거나 바꾸지 말고 오직 JSON 문법 오류만 고쳐서, 유효한 JSON 하나만 출력하십시오. 설명문 금지.\n\n" +
+          String(rawText).slice(0, 60000);
+        const fixed = await callGeminiDirect(apiKey, repairPrompt, null, "gemini-3.5-flash-lite", null, { stage: 'step2-repair', runTrace });
+        const data = parseJsonSafely(fixed.text);
+        recordRunAttempt(runTrace, { stage: 'step2-parse', model: usedModel, apiMode: 'parse', outcome: 'repaired', detail: String(firstErr.message).slice(0, 200) });
+        return data;
+      } catch (repairErr) {
+        recordRunAttempt(runTrace, { stage: 'step2-parse', model: usedModel, apiMode: 'parse', outcome: 'json_parse_error', detail: `${firstErr.message} || 원문: ${excerpt}` });
+        throw new Error(`JSON 파싱 실패(자동 수선도 실패): ${firstErr.message}`);
+      }
+    }
+  }
+
   async function executeStage2Adaptation(candidate, { apiKey, startTimeMs, totalTimerEl, onStep2Start, onStep2End, runTrace = null }) {
     const { work, canonicalTitle, creator, refSourcesStr } = candidate;
     const step2StartMs = Date.now();
@@ -1993,6 +2024,8 @@ ${work.summary || ""}
 3. [에피소드 단위 독립 치환]: 전체 세계관이나 인물 명단을 통째로 바꾸지 말고, 오직 [각 사건/에피소드 단위]로 정통무협 치환 아이디어를 다각도에서 제시하십시오.
 4. [仙俠(선협) 절대 금지]: 도술, 선술, 영약 신선화, 강시, 환혼술, 기문진법 결계 등 선협 판타지는 100% 배제하고, 순수 정통무협(구파일방, 세가, 표국, 관부, 사파, 기경팔맥, 암기, 독공, 점혈, 협과 은원)의 문법만을 사용하십시오.
 5. [에피소드 개수 제한]: 원작에서 가장 임팩트 있는 핵심 사건/에피소드는 반드시 3~5개(최대 5개 이하)로 엄선하여 작성하십시오.
+6. [거절 금지]: 외부 검색이 불가능하더라도 위에 제공된 개요와 출처 좌표, 알고 있는 지식을 바탕으로 작성하십시오. '확인할 수 없다'는 이유로 작업을 거절하거나 설명문을 출력하지 마십시오.
+7. [JSON 문법 엄수]: 응답은 JSON 객체 하나만 출력하십시오. 문자열 값 안에 큰따옴표(")를 쓸 때는 반드시 \\" 로 이스케이프하거나 작은따옴표로 대체하고, 문자열 안의 줄바꿈은 \\n 으로 표기하십시오.
 
 반드시 아래 JSON 형식으로 반환하십시오:
 {
@@ -2055,7 +2088,7 @@ ${work.summary || ""}
         }
       }
     );
-    const adaptData = parseJsonSafely(adaptResult.text);
+    const adaptData = await parseAdaptationWithRepair(apiKey, adaptResult.text, runTrace, adaptResult.usedModel);
     const s2Sec = ((Date.now() - step2StartMs) / 1000).toFixed(1);
     if (onStep2End) onStep2End();
 
@@ -2251,7 +2284,7 @@ ${work.summary || ""}
 
       let work = null;
       let verifData = null;
-      const maxAttempts = 5;
+      const maxAttempts = 8;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         const suffix = attempt > 1 ? ` (재시도 ${attempt})` : '';

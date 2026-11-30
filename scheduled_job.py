@@ -20,7 +20,15 @@ load_dotenv()
 
 KST = timezone(timedelta(hours=9))
 
-from pipeline import StoryHunterPipeline, DISCOVERY_MODEL, ADAPTATION_MODEL, WUXIA_STRICT_SYSTEM_INSTRUCTION, is_duplicate_work, DailyQuotaExhaustedError
+MAX_RUN_LOGS = 200          # Firebase 실행 로그 보관 한도
+MAX_TRACE_ATTEMPTS = 80     # 1회 실행당 기록할 모델 호출 시도 수 상한
+MAX_DISCOVERY_ATTEMPTS = 8  # 1단계/1.5단계 발굴·검증 시도 횟수 (경량 모델, Hydrogen 쿼터 0회)
+MAX_ADAPT_ROUNDS = 2        # 거절성 응답 시 다른 작품으로 재발굴하는 최대 라운드
+
+RUN_TRACE = None
+RUN_START = time.time()
+
+from pipeline import StoryHunterPipeline, DISCOVERY_MODEL, ADAPTATION_MODEL, WUXIA_STRICT_SYSTEM_INSTRUCTION, is_duplicate_work, DailyQuotaExhaustedError, AdaptationRefusalError
 
 FIREBASE_DATABASE_URL = "https://kids-location-check-default-rtdb.firebaseio.com"
 
@@ -77,17 +85,53 @@ def _firebase_request(path: str, method: str = "GET", payload=None, timeout: int
         return res.status, (json.loads(body) if body else None)
 
 
+def _new_run_trace() -> dict:
+    now = int(time.time() * 1000)
+    return {
+        "id": f"worker_{now}_{random.randint(100, 999)}",
+        "source": "worker",
+        "mode": "schedule",
+        "device": "github-actions",
+        "time": datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"),
+        "timestamp": now,
+        "status": "running",
+        "workTitle": "",
+        "usedModel": "",
+        "apiMode": "generateContent",
+        "totalSec": 0,
+        "finalError": "",
+        "attempts": [],
+    }
+
+
+def save_run_trace(trace: dict, prune: bool = False):
+    """실행 진단 로그를 Firebase(story_hunter/run_logs)에 저장 (웹앱 [📋 로그]에서 열람). 실패해도 본 작업엔 영향 없음"""
+    try:
+        trace["updatedAt"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+        _firebase_request(f"story_hunter/run_logs/{trace['id']}.json", method="PUT", payload=trace, timeout=15)
+        if prune:
+            _, data = _firebase_request("story_hunter/run_logs.json", method="GET", timeout=20)
+            if isinstance(data, dict) and len(data) > MAX_RUN_LOGS:
+                ordered = sorted(data.items(), key=lambda kv: (kv[1] or {}).get("timestamp", 0) if isinstance(kv[1], dict) else 0)
+                for key, _ in ordered[:len(data) - MAX_RUN_LOGS]:
+                    _firebase_request(f"story_hunter/run_logs/{key}.json", method="DELETE", timeout=10)
+    except Exception as e:
+        print(f"!! 실행 로그 저장 실패(본 작업엔 영향 없음): {e}")
+
+
 def log_run_failure(stage: str, detail: str):
     """실패 사유를 Firebase(story_hunter/run_logs)에 남기고, 깃허브에 '실패(빨간 X)'로 표시되도록 종료"""
+    global RUN_TRACE
     try:
-        kst_now = datetime.now(KST)
-        log = {
-            "time": kst_now.strftime("%Y-%m-%d %H:%M:%S"),
+        if RUN_TRACE is None:
+            RUN_TRACE = _new_run_trace()
+        RUN_TRACE.update({
+            "status": "error",
             "stage": stage,
-            "detail": str(detail)[:1500],
-            "timestamp": int(time.time() * 1000),
-        }
-        _firebase_request(f"story_hunter/run_logs/fail_{int(time.time())}.json", method="PUT", payload=log, timeout=15)
+            "finalError": f"[{stage}] {str(detail)[:1500]}",
+            "totalSec": round(time.time() - RUN_START, 1),
+        })
+        save_run_trace(RUN_TRACE, prune=True)
     except Exception as e:
         print(f"!! 실패 로그 기록조차 실패: {e}")
     print(f"!! [{stage}] 실패로 종료: {detail}")
@@ -176,34 +220,31 @@ def set_quota_pause_until(reason: str):
         print(f"!! 자동 대기 기록 실패: {e}")
 
 
-def run_single_auto_pipeline():
-    print("=" * 65)
-    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] 정기 자동 발굴 & 무협 치환 워커 시작 (1작품 완결형)")
-    print("=" * 65)
-
-    paused_until = check_quota_pause_until()
-    if paused_until:
-        print(f">> [일일 한도 리셋 대기 중] {paused_until}까지 일시 정지 설정됨 → Gemini API 호출 없이 정상 종료합니다.")
-        print("=" * 65)
+def drain_pipeline_attempts(pipeline, stage: str):
+    """pipeline이 쌓은 모델 호출 시도 기록을 실행 로그(RUN_TRACE)로 옮기고 Firebase에 중간 저장"""
+    entries = list(pipeline.attempt_log)
+    pipeline.attempt_log.clear()
+    if RUN_TRACE is None or not entries:
         return
+    for a in entries:
+        item = dict(a)
+        item["stage"] = stage
+        if len(RUN_TRACE["attempts"]) < MAX_TRACE_ATTEMPTS:
+            RUN_TRACE["attempts"].append(item)
+    RUN_TRACE["totalSec"] = round(time.time() - RUN_START, 1)
+    save_run_trace(RUN_TRACE)
 
-    pipeline = StoryHunterPipeline(storage_dir="storage")
 
-    # 클라우드(Firebase) + 로컬 아카이브 전체 제목 실시간 동기화 (수동/자동 합산 중복 100% 차단)
-    cloud_titles = fetch_existing_titles_from_firebase()
-    all_existing_titles = list(set(pipeline.get_history() + cloud_titles))
-    print(f">> [중복 방지 동기화] 클라우드+로컬 기존 작품 {len(all_existing_titles)}개 제외 목록 확보")
-
-    # 1. 숨은 명작 발굴 및 1.5단계 경량 팩트체크 검증 (Gemini 4 Hydrogen 쿼터 낭비 100% 방지)
-    target_work = None
-    verification = None
-    max_discovery_attempts = 5
-
-    for attempt in range(max_discovery_attempts):
+def discover_candidate(pipeline, all_existing_titles: list):
+    """1단계 발굴 + 1.5단계 검증 (경량 모델, Hydrogen 쿼터 0회). 성공 시 (work, verification), 실패 시 (None, None)"""
+    for attempt in range(MAX_DISCOVERY_ATTEMPTS):
         selected_theme = random.choice(THEME_POOL)
-        print(f"\n>> [발굴/검증 시도 {attempt + 1}/{max_discovery_attempts}] 테마: [{selected_theme}]")
+        print(f"\n>> [발굴/검증 시도 {attempt + 1}/{MAX_DISCOVERY_ATTEMPTS}] 테마: [{selected_theme}]")
         try:
-            candidates = pipeline.discover_works(theme_or_genre=selected_theme, count=1, extra_exclude=all_existing_titles)
+            try:
+                candidates = pipeline.discover_works(theme_or_genre=selected_theme, count=1, extra_exclude=all_existing_titles)
+            finally:
+                drain_pipeline_attempts(pipeline, "step1")
             if not candidates:
                 continue
             candidate = candidates[0]
@@ -220,7 +261,10 @@ def run_single_auto_pipeline():
 
             # 1.5단계 경량 팩트체크 및 출처/자료 좌표 확보 (경량 모델 - 고위 모델 쿼터 소모 0회)
             print(f">> [1.5단계 팩트체크 & 서사 분석 가능여부 검증 중...] (모델: {DISCOVERY_MODEL})")
-            verif = pipeline.verify_work_candidate(candidate)
+            try:
+                verif = pipeline.verify_work_candidate(candidate)
+            finally:
+                drain_pipeline_attempts(pipeline, "step1.5")
             if verif.get("is_valid", False):
                 canonical_cand = verif.get("canonical_title", cand_title)
                 # 2차 코드 레벨 중복 차단 (공식 원제 정규화 후 재검사)
@@ -231,11 +275,9 @@ def run_single_auto_pipeline():
                     all_existing_titles.append(canonical_cand)
                     continue
 
-                target_work = candidate
-                verification = verif
                 print(f">> [1.5단계 검증 통과! 실존 작품 및 서사 확인]: {canonical_cand}")
                 print(f"   - 창작자/원작: {verif.get('creator_or_author', '확인됨')}")
-                break
+                return candidate, verif
             else:
                 reason = verif.get("rejection_reason", "실존 불명 또는 서사 자료 불충분")
                 print(f"!! [1.5단계 검증 탈락]: {cand_title} - 사유: {reason}")
@@ -243,23 +285,11 @@ def run_single_auto_pipeline():
         except Exception as e:
             print(f"!! 발굴/검증 시도 {attempt + 1} 중 일시 오류: {e}")
             time.sleep(10)
+    return None, None
 
-    if not target_work or not verification:
-        log_run_failure("1단계/1.5단계 발굴 및 검증", "유효한 실존 작품 후보 확보 실패")
 
-    canonical_title = verification.get("canonical_title") or target_work.get("title", "")
-    creator = verification.get("creator_or_author", "")
-    ref_sources = verification.get("reference_sources", [])
-    ref_sources_str = "\n".join([f"- {s}" for s in ref_sources]) if ref_sources else "- 위키피디아, TVTropes 및 관련 커뮤니티 데이터"
-
-    print(f"\n>> [최종 선정 작품 확정]: {canonical_title} ({target_work.get('year', '')}) | 제작: {creator}")
-    print(f">> 출처 및 참고 좌표:\n{ref_sources_str}")
-
-    # 2단계 & 3단계 통합: 에피소드 서사 심층 분석 + 정통무협 치환 (Gemini 4 Hydrogen 단 1회 호출로 쿼터 극대화!)
-    print(f"\n>> 2단계: 에피소드 서사 분석 & 정통무협 치환 일체형 실행 (우선 모델: {ADAPTATION_MODEL})...")
-    print(f">> [Gemini 4 Hydrogen 1회 호출로 분석과 치환을 완결하여 쿼터를 50% 절약합니다.]")
-    try:
-        unified_prompt = f"""
+def build_adaptation_prompt(canonical_title: str, creator: str, target_work: dict, ref_sources_str: str) -> str:
+    return f"""
 당신은 전 세계의 서사 매체(영화, 드라마, 소설, 만화, 게임 등)를 정통무협(正統武俠) 웹소설로 재창조하는 최고의 스토리 디렉터입니다.
 
 작품 [{canonical_title}] (제작/원작자: {creator}, 매체: {target_work.get('media', '')}, 연도: {target_work.get('year', '')})을 바탕으로,
@@ -278,6 +308,8 @@ def run_single_auto_pipeline():
 3. [에피소드 단위 독립 치환]: 전체 세계관이나 인물 명단을 통째로 바꾸지 말고, 오직 [각 사건/에피소드 단위]로 정통무협 치환 아이디어를 다각도에서 제시하십시오.
 4. [仙俠(선협) 절대 금지]: 도술, 선술, 영약 신선화, 강시, 환혼술, 기문진법 결계 등 선협 판타지는 100% 배제하고, 순수 정통무협(구파일방, 세가, 표국, 관부, 사파, 기경팔맥, 암기, 독공, 점혈, 협과 은원)의 문법만을 사용하십시오.
 5. [에피소드 개수 제한]: 원작에서 가장 임팩트 있는 핵심 사건/에피소드는 반드시 3~5개(최대 5개 이하)로 엄선하여 작성하십시오.
+6. [거절 금지]: 외부 검색이 불가능하더라도 위에 제공된 개요와 출처 좌표, 알고 있는 지식을 바탕으로 작성하십시오. '확인할 수 없다'는 이유로 작업을 거절하거나 설명문을 출력하지 마십시오.
+7. [JSON 문법 엄수]: 응답은 JSON 객체 하나만 출력하십시오. 문자열 값 안에 큰따옴표(")를 쓸 때는 반드시 \\" 로 이스케이프하거나 작은따옴표로 대체하고, 문자열 안의 줄바꿈은 \\n 으로 표기하십시오.
 
 반드시 아래 JSON 형식으로 반환하십시오:
 {{
@@ -303,33 +335,125 @@ def run_single_auto_pipeline():
   ]
 }}
 """
+
+
+def adapt_candidate(pipeline, target_work: dict, canonical_title: str, creator: str, ref_sources_str: str):
+    """2단계: Hydrogen 우선 → 3.8 Flash 폴백 호출 후 JSON 파싱(필요 시 경량 모델로 수선). (combined_data, used_model) 반환"""
+    unified_prompt = build_adaptation_prompt(canonical_title, creator, target_work, ref_sources_str)
+    used_model = ""
+    try:
         response_text = pipeline._generate_with_retry(
             prompt=unified_prompt,
             system_instruction=WUXIA_STRICT_SYSTEM_INSTRUCTION,
             model=ADAPTATION_MODEL,
             temperature=0.75
         )
-        combined_data = pipeline._parse_json_from_response(response_text)
-    except DailyQuotaExhaustedError as qe:
-        print(f"\n>> [Gemini 4 Hydrogen 일일 한도 소진]: {qe}")
-        set_quota_pause_until(str(qe))
-        print(">> 하위 모델로 전환하지 않고 다음 리셋 시각까지 이번 회차를 정상 종료합니다.")
+        used_model = pipeline.last_used_model
+        try:
+            combined_data = pipeline.parse_adaptation_response(response_text)
+        except Exception as parse_err:
+            # 파싱 실패 시 원문 앞부분을 기록해 원인 분석에 활용
+            if RUN_TRACE is not None:
+                RUN_TRACE["attempts"].append({
+                    "time": datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"),
+                    "stage": "step2-parse",
+                    "model": used_model,
+                    "apiMode": "generateContent",
+                    "attempt": 1,
+                    "outcome": "json_parse_error",
+                    "httpStatus": None,
+                    "elapsedSec": 0,
+                    "detail": f"{parse_err} || 원문: {(response_text or '')[:500]}"[:800],
+                    "usage": None,
+                })
+            raise
+        return combined_data, used_model
+    finally:
+        drain_pipeline_attempts(pipeline, "step2")
+
+
+def run_single_auto_pipeline():
+    global RUN_TRACE, RUN_START
+    RUN_START = time.time()
+    RUN_TRACE = _new_run_trace()
+
+    print("=" * 65)
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] 정기 자동 발굴 & 무협 치환 워커 시작 (1작품 완결형)")
+    print("=" * 65)
+
+    paused_until = check_quota_pause_until()
+    if paused_until:
+        print(f">> [일일 한도 리셋 대기 중] {paused_until}까지 일시 정지 설정됨 → Gemini API 호출 없이 정상 종료합니다.")
         print("=" * 65)
         return
-    except Exception as e:
-        log_run_failure("2단계 서사 분석 & 무협 치환", e)
+
+    pipeline = StoryHunterPipeline(storage_dir="storage")
+
+    # 클라우드(Firebase) + 로컬 아카이브 전체 제목 실시간 동기화 (수동/자동 합산 중복 100% 차단)
+    cloud_titles = fetch_existing_titles_from_firebase()
+    all_existing_titles = list(set(pipeline.get_history() + cloud_titles))
+    print(f">> [중복 방지 동기화] 클라우드+로컬 기존 작품 {len(all_existing_titles)}개 제외 목록 확보")
+
+    combined_data = None
+    target_work = None
+    verification = None
+    canonical_title = ""
+    creator = ""
+    used_model = ""
+
+    for adapt_round in range(1, MAX_ADAPT_ROUNDS + 1):
+        # 1. 숨은 명작 발굴 및 1.5단계 경량 팩트체크 검증 (Gemini 4 Hydrogen 쿼터 낭비 100% 방지)
+        target_work, verification = discover_candidate(pipeline, all_existing_titles)
+        if not target_work or not verification:
+            log_run_failure("1단계/1.5단계 발굴 및 검증", "유효한 실존 작품 후보 확보 실패")
+
+        canonical_title = verification.get("canonical_title") or target_work.get("title", "")
+        creator = verification.get("creator_or_author", "")
+        ref_sources = verification.get("reference_sources", [])
+        ref_sources_str = "\n".join([f"- {s}" for s in ref_sources]) if ref_sources else "- 위키피디아, TVTropes 및 관련 커뮤니티 데이터"
+        RUN_TRACE["workTitle"] = canonical_title
+
+        print(f"\n>> [최종 선정 작품 확정]: {canonical_title} ({target_work.get('year', '')}) | 제작: {creator}")
+        print(f">> 출처 및 참고 좌표:\n{ref_sources_str}")
+
+        # 2단계 & 3단계 통합: 에피소드 서사 분석 + 정통무협 치환 (Gemini 4 Hydrogen 단 1회 호출로 쿼터 극대화!)
+        print(f"\n>> 2단계: 에피소드 서사 분석 & 정통무협 치환 일체형 실행 (우선 모델: {ADAPTATION_MODEL}) [라운드 {adapt_round}/{MAX_ADAPT_ROUNDS}]...")
+        print(f">> [Gemini 4 Hydrogen 1회 호출로 분석과 치환을 완결하여 쿼터를 50% 절약합니다.]")
+        try:
+            combined_data, used_model = adapt_candidate(pipeline, target_work, canonical_title, creator, ref_sources_str)
+            break
+        except DailyQuotaExhaustedError as qe:
+            print(f"\n>> [Gemini 4 Hydrogen 일일 한도 소진]: {qe}")
+            set_quota_pause_until(str(qe))
+            print(">> 하위 모델로 전환하지 않고 다음 리셋 시각까지 이번 회차를 정상 종료합니다.")
+            RUN_TRACE.update({"status": "quota_paused", "finalError": str(qe)[:600],
+                              "totalSec": round(time.time() - RUN_START, 1)})
+            save_run_trace(RUN_TRACE, prune=True)
+            print("=" * 65)
+            return
+        except AdaptationRefusalError as refusal:
+            print(f"!! [거절성 응답 감지] {refusal}")
+            all_existing_titles.append(canonical_title)
+            all_existing_titles.append(target_work.get("title", ""))
+            combined_data = None
+            if adapt_round >= MAX_ADAPT_ROUNDS:
+                log_run_failure("2단계 서사 분석 & 무협 치환 (거절성 응답 반복)", str(refusal))
+            print(">> 해당 작품을 제외하고 다른 작품으로 재발굴합니다.")
+            continue
+        except Exception as e:
+            log_run_failure("2단계 서사 분석 & 무협 치환", e)
 
     if not combined_data or not combined_data.get("episodes"):
         log_run_failure("2단계 서사 분석 & 무협 치환", "빈 응답 또는 에피소드 누락")
 
-    print(f">> [성공] 에피소드 {len(combined_data.get('episodes', []))}개 서사 분석 및 정통무협 치환 완결 (단 1회 호출 성공).")
+    print(f">> [성공] 에피소드 {len(combined_data.get('episodes', []))}개 서사 분석 및 정통무협 치환 완결.")
 
     # 4. 로컬 Markdown 저장
     filepath = pipeline.export_to_markdown(target_work, combined_data, verification=verification)
     with open(filepath, "r", encoding="utf-8") as f:
         md_content = f.read()
 
-    # 5. Firebase 클라우드 DB에 직접 저장 (Netlify 대시보드 3번/4번 탭에 실시간 등장!)
+    # 5. Firebase 클라우드 DB에 직접 저장 (대시보드 3번/4번 탭에 실시간 등장!)
     report_id = f"rep_{int(time.time())}_{random.randint(100, 999)}"
     kst_now = datetime.now(KST)
     report_data = {
@@ -344,6 +468,16 @@ def run_single_auto_pipeline():
         push_to_firebase(report_data)
     except Exception as e:
         log_run_failure("4단계 Firebase 저장", e)
+
+    RUN_TRACE.update({
+        "status": "success",
+        "workTitle": canonical_title,
+        "usedModel": used_model,
+        "episodeCount": len(combined_data.get("episodes", [])),
+        "finalError": "",
+        "totalSec": round(time.time() - RUN_START, 1),
+    })
+    save_run_trace(RUN_TRACE, prune=True)
 
     print(f">> [성공 완료!]: {canonical_title}")
     print(f">> 로컬 저장 경로: {filepath.resolve()}")

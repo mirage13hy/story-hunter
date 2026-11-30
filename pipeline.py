@@ -26,6 +26,17 @@ class DailyQuotaExhaustedError(RuntimeError):
     pass
 
 
+class AdaptationRefusalError(RuntimeError):
+    """치환 모델이 JSON 대신 '확인 불가' 등의 설명문으로 작업을 거절했을 때 발생 (다른 작품으로 재발굴 대상)"""
+    pass
+
+
+def is_non_json_response(text: Optional[str]) -> bool:
+    """응답이 JSON 객체/배열(또는 코드블록)로 시작하지 않으면 거절성/설명문 응답으로 판단"""
+    t = (text or "").strip()
+    return (not t) or (t[0] not in "{[`")
+
+
 def _is_daily_quota_error(err_msg: str) -> bool:
     """구글 429 오류의 quotaId로 '하루 한도' 여부 판별 (예: GenerateRequestsPerDayPerProjectPerModel-FreeTier)"""
     m = err_msg.lower()
@@ -98,6 +109,48 @@ class StoryHunterPipeline:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.history_file = self.storage_dir / "discovered_history.json"
         self._init_history()
+        # 진단용: 모델 호출 시도 기록 (스케줄 워커가 Firebase run_logs로 전송)
+        self.attempt_log: List[Dict[str, Any]] = []
+        self.last_used_model: str = ""
+
+    def _record_attempt(self, model: str, attempt: int, outcome: str, http_status: Optional[int],
+                        elapsed_sec: float, detail: str = "", usage: Optional[Dict[str, Any]] = None):
+        self.attempt_log.append({
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "model": model,
+            "apiMode": "generateContent",
+            "attempt": attempt,
+            "outcome": outcome,
+            "httpStatus": http_status,
+            "elapsedSec": elapsed_sec,
+            "detail": str(detail)[:800],
+            "usage": usage,
+        })
+
+    def parse_adaptation_response(self, text: Optional[str]) -> Any:
+        """
+        치환 결과 JSON 파싱:
+        1) 일반 파싱 → 2) 설명문(거절)이면 AdaptationRefusalError → 3) 문법 오류면 경량 모델(Hydrogen 쿼터 0회)로 JSON 수선
+        """
+        try:
+            return self._parse_json_from_response(text or "")
+        except Exception as first_err:
+            if is_non_json_response(text):
+                raise AdaptationRefusalError(f"모델이 JSON 대신 설명문을 반환했습니다: {(text or '')[:300]}")
+            print(f"!! [JSON 파싱 실패 → 경량 모델로 수선 시도] {first_err}")
+            try:
+                repair_prompt = (
+                    "아래 텍스트는 문법 오류(이스케이프되지 않은 따옴표, 누락된 쉼표/괄호 등)가 있는 JSON입니다.\n"
+                    "내용(문장, 키, 값)은 절대 요약하거나 바꾸지 말고 오직 JSON 문법 오류만 고쳐서, "
+                    "유효한 JSON 하나만 출력하십시오. 설명문 금지.\n\n"
+                    f"{(text or '')[:60000]}"
+                )
+                fixed = self._generate_with_retry(repair_prompt, temperature=0.0, model=DISCOVERY_MODEL)
+                return self._parse_json_from_response(fixed)
+            except Exception as repair_err:
+                raise RuntimeError(
+                    f"JSON 파싱 실패(수선도 실패): {first_err} | 수선 오류: {repair_err} | 원문 앞부분: {(text or '')[:300]}"
+                )
 
     def _init_history(self):
         if not self.history_file.exists():
@@ -147,6 +200,7 @@ class StoryHunterPipeline:
             # 치환용 고위 모델(Hydrogen / 3.8 Flash)은 1차 시도 + 1분 대기 후 1회 재시도(최대 2회) 후 곧바로 폴백
             max_attempts = 2 if is_adaptation else 3
             for attempt in range(max_attempts):
+                t_start = time.time()
                 try:
                     config_args = {"temperature": temperature}
                     if system_instruction:
@@ -157,10 +211,26 @@ class StoryHunterPipeline:
                         contents=prompt,
                         config=types.GenerateContentConfig(**config_args)
                     )
+                    usage = None
+                    um = getattr(response, "usage_metadata", None)
+                    if um is not None:
+                        usage = {
+                            "input": getattr(um, "prompt_token_count", None),
+                            "output": getattr(um, "candidates_token_count", None),
+                            "thought": getattr(um, "thoughts_token_count", None),
+                            "total": getattr(um, "total_token_count", None),
+                        }
+                    self.last_used_model = current_model
+                    self._record_attempt(current_model, attempt + 1, "ok", 200,
+                                         round(time.time() - t_start, 1), "", usage)
                     return response.text
                 except Exception as e:
                     last_error = e
                     err_msg = str(e).lower()
+                    code_match = re.search(r"\b([45]\d\d)\b", str(e))
+                    self._record_attempt(current_model, attempt + 1, "error",
+                                         int(code_match.group(1)) if code_match else None,
+                                         round(time.time() - t_start, 1), str(e))
                     print(f"!! [API 경고 - 시도 {attempt + 1}/{max_attempts}] 모델({current_model}) 호출 실패: {e}")
 
                     # 1. 429 할당량 초과: '하루 한도'인지 '분당 한도'인지 정확히 구분
