@@ -82,6 +82,48 @@ def is_duplicate_work(cand_title: str, existing_titles: List[str]) -> Optional[s
                     return exist
     return None
 
+
+POLLUTED_TITLE_PATTERNS = [
+    "가 아닌", "이 아닌", "대신", "제외", "또는 이와 유사한", "확정된 실존", "대체 추천"
+]
+
+FRANCHISE_KEYWORDS = {
+    "해리 포터": ["harry potter", "hogwarts", "해리 포터", "해리포터", "호그와트", "slytherin", "슬리데린", "marauder", "hpmor"],
+    "나루토": ["naruto", "나루토"],
+    "레드 데드": ["red dead", "레드 데드", "레드데드"],
+    "역전재판": ["역전재판", "역전검사", "ace attorney", "gyakuten"],
+    "셜록 홈즈": ["sherlock", "셜록"],
+    "마블": ["marvel", "마블", "punisher", "퍼니셔", "avengers", "어벤져스"],
+    "DC/배트맨": ["batman", "배트맨", "gotham", "고담"],
+    "스타워즈": ["star wars", "스타워즈"],
+    "반지의 제왕": ["lord of the rings", "반지의 제왕", "톨킨", "tolkien"],
+    "왕좌의 게임": ["game of thrones", "왕좌의 게임", "asoiaf"],
+}
+
+
+def is_polluted_title(title: str) -> Optional[str]:
+    """제목에 '~가 아닌', '~대신', '~제외' 같은 메타 오염 문구가 섞여 있으면 해당 패턴을 반환"""
+    if not title:
+        return "빈 제목"
+    for pat in POLLUTED_TITLE_PATTERNS:
+        if pat in title:
+            return pat
+    if len(title) > 120:
+        return "비정상적으로 긴 제목"
+    return None
+
+
+def find_franchise_overlap(cand_title: str, cand_summary: str, existing_titles: List[str]) -> Optional[str]:
+    """기존 발굴작과 동일 원작/프랜차이즈의 파생작·팬픽·시리즈가 반복되면 매칭 사유를 반환"""
+    haystack = f"{cand_title or ''} {cand_summary or ''}".lower()
+    for fname, kws in FRANCHISE_KEYWORDS.items():
+        if any(kw in haystack for kw in kws):
+            for exist in existing_titles:
+                el = (exist or "").lower()
+                if any(kw in el for kw in kws):
+                    return f"{fname} 파생/시리즈 중복 (기존: {exist})"
+    return None
+
 WUXIA_STRICT_SYSTEM_INSTRUCTION = """
 당신은 정통무협(正統武俠) 웹소설 집필을 위한 에피소드 기획 수석 작가입니다.
 
@@ -291,6 +333,8 @@ class StoryHunterPipeline:
 - 최신 유행작이나 뻔한 유명 대작에 편중되지 마십시오.
 - 상업적으로 크게 흥행하지 못했거나 대중에게 잊힌 숨은 명작, 소수 매니아들의 컬트작, 인디 게임/콘솔 명작, 마이너한 해외 추리/스릴러 소설, 연극/희곡, 애니메이션/만화 등 숨은 원석을 적극 발굴하십시오.
 - [실존 작품 필수]: 절대로 존재하지 않는 가상의 작품이나 거짓 타이틀을 지어내지(환각) 마십시오. 반드시 실제로 제작/출간/방영/출시 또는 온라인(AO3, Royal Road, 레딧 등)에 연재된 '실존 작품'이어야 합니다.
+- [순수 제목만 기재]: "title" 필드에는 '~가 아닌', '~대신', '~제외' 같은 부연 설명이나 임의로 지어낸 가짜 한글 제목을 절대 넣지 말고, 오직 해당 실존 작품의 정확한 순수 제목(공식 원제/공인 한글명)만 적으십시오.
+- [동일 원작 파생작/팬픽 반복 금지]: 기존 목록에 이미 있는 원작/프랜차이즈의 파생작·팬픽·속편(예: 해리 포터 팬픽 반복, 동일 시리즈 게임/소설 등)은 피하고 전혀 다른 원작·세계관의 작품을 발굴하십시오.
 - 매체 제한 없음: 영화, 미드/영드, 대작 스토리 게임, 인디 게임, 만화, 애니메이션, 해외 소설, 하이퀄리티 팬픽/웹연재, 연극/희곡 등.
 - 기존에 이미 발굴한 작품 목록은 제외하십시오: [{history_str}]
 """
@@ -338,6 +382,7 @@ class StoryHunterPipeline:
 1. [실존성 검증]: 이 작품이 실제로 제작, 출간, 방영, 출시 또는 온라인 커뮤니티/팬픽 플랫폼에 연재된 실존 작품인가? (가공의 작품, 환각, 모호한 뜬소문 타이틀은 부적격 is_valid=false)
 2. [서사 풍부도 검증]: 에피소드나 사건별로 쪼개어 서사 분석을 진행할 수 있을 만큼 구체적인 플롯, 반전, 인간관계 갈등이 존재하는 작품인가? (단순한 분위기 위주 단편이거나 줄거리 정보가 전혀 없다면 is_valid=false)
 3. [출처/참고 자료 좌표 확보]: 이 작품의 상세 줄거리, 에피소드 가이드, 대본, 비하인드 등을 확인할 수 있는 구체적인 출처/문서 좌표(예: 정확한 공식 원제, 위키피디아 문서명, TV Tropes 페이지명, 레딧 스레드/서브레딧 키워드, IMDb/MAL/Fandom 위키 명칭, 대본/팬포럼 출처 등)를 명시하십시오.
+4. [공식 제목 정제]: 후보 제목에 임의로 지어낸 가짜 한글 제목이나 '~가 아닌', '~제외' 같은 설명 문구가 섞여 있다면 모두 제거하고, 실제 작품의 정확한 공식 원제 및 공인 한글명만 canonical_title에 기재하십시오.
 
 반드시 아래 JSON 형식으로 반환하십시오:
 {{

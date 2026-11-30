@@ -28,26 +28,88 @@ MAX_ADAPT_ROUNDS = 2        # 거절성 응답 시 다른 작품으로 재발굴
 RUN_TRACE = None
 RUN_START = time.time()
 
-from pipeline import StoryHunterPipeline, DISCOVERY_MODEL, ADAPTATION_MODEL, WUXIA_STRICT_SYSTEM_INSTRUCTION, is_duplicate_work, DailyQuotaExhaustedError, AdaptationRefusalError
+from pipeline import (
+    StoryHunterPipeline,
+    DISCOVERY_MODEL,
+    ADAPTATION_MODEL,
+    WUXIA_STRICT_SYSTEM_INSTRUCTION,
+    is_duplicate_work,
+    is_polluted_title,
+    find_franchise_overlap,
+    DailyQuotaExhaustedError,
+    AdaptationRefusalError,
+)
 
 FIREBASE_DATABASE_URL = "https://kids-location-check-default-rtdb.firebaseio.com"
 
-THEME_POOL = [
-    "상업적 성공은 못했으나 스토리가 경이로운 숨은 하이스트/케이퍼 걸작",
-    "서부극 또는 개척 시대 배경의 치열한 복수극 및 인간 군상 명작",
-    "비정한 지하 범죄 조직과 공권력의 결탁을 다룬 하드보일드 누아르",
-    "세계 각국의 신화/전설을 현대적으로 재해석한 기괴하고 매력적인 스토리",
-    "레딧(Reddit) 미스터리 스레드나 컬트 작품 중 플롯이 파격적인 이야기",
-    "법정 공방과 치열한 심리 공방을 다룬 명품 법정 드라마",
-    "방대하고 치밀한 세계관과 압도적 몰입감을 자랑하는 대작 스토리 게임",
-    "탄탄한 각본과 입체적 인물 군상이 돋보이는 명품 미드/영드 시리즈",
-    "교묘한 트릭과 숨 막히는 두뇌 싸움이 펼쳐지는 본격 추리물",
-    "원작을 뛰어넘는 기발한 재해석과 치밀한 전개를 보여주는 하이퀄리티 팬픽 및 웹연재작",
-    "고뇌와 신념의 충돌, 다크한 이면이 돋보이는 입체적인 히어로물 및 안티히어로 서사",
-    "마지막 순간까지 예측을 뒤엎으며 전율을 안기는 기막힌 반전 서사 명작",
-    "독창적 컨셉과 기발한 내러티브 아이디어가 돋보이는 인디 게임 스토리",
-    "치밀한 복선과 장대한 서사 구조를 지닌 대작 스토리 애니메이션 및 만화"
+# 각 테마에 (테마 문구, 매체/장르 축 태그)를 부여해 최근 발굴된 축을 회피하는 균형 로테이션에 활용
+THEME_ITEMS = [
+    ("상업적 성공은 못했으나 스토리가 경이로운 숨은 하이스트/케이퍼 걸작", {"범죄", "영화"}),
+    ("서부극 또는 개척 시대 배경의 치열한 복수극 및 인간 군상 명작", {"서부극", "복수"}),
+    ("비정한 지하 범죄 조직과 공권력의 결탁을 다룬 하드보일드 누아르", {"범죄", "누아르"}),
+    ("세계 각국의 신화/전설을 현대적으로 재해석한 기괴하고 매력적인 스토리", {"판타지", "신화"}),
+    ("레딧(Reddit) 미스터리 스레드나 컬트 작품 중 플롯이 파격적인 이야기", {"웹연재", "호러"}),
+    ("법정 공방과 치열한 심리 공방을 다룬 명품 법정 드라마", {"드라마", "법정"}),
+    ("방대하고 치밀한 세계관과 압도적 몰입감을 자랑하는 대작 스토리 게임", {"게임", "판타지"}),
+    ("탄탄한 각본과 입체적 인물 군상이 돋보이는 명품 미드/영드 시리즈", {"드라마", "스릴러"}),
+    ("교묘한 트릭과 숨 막히는 두뇌 싸움이 펼쳐지는 본격 추리물", {"추리", "소설"}),
+    ("원작을 뛰어넘는 기발한 재해석과 치밀한 전개를 보여주는 하이퀄리티 팬픽 및 웹연재작 (단, 이미 발굴된 원작의 파생작 반복 제외)", {"웹연재", "팬픽"}),
+    ("고뇌와 신념의 충돌, 다크한 이면이 돋보이는 입체적인 히어로물 및 안티히어로 서사", {"액션", "만화"}),
+    ("마지막 순간까지 예측을 뒤엎으며 전율을 안기는 기막힌 반전 서사 명작", {"스릴러", "영화"}),
+    ("독창적 컨셉과 기발한 내러티브 아이디어가 돋보이는 인디 게임 스토리", {"게임", "SF"}),
+    ("치밀한 복선과 장대한 서사 구조를 지닌 대작 스토리 애니메이션 및 만화", {"만화", "애니"}),
+    # --- 신규 다각화 테마 6종 ---
+    ("치열한 전술과 사투가 오가는 전쟁, 군략, 용병단, 포위전 명작", {"전쟁", "역사"}),
+    ("스승과 제자의 성장, 혹독한 수련, 치열한 라이벌 승부를 다룬 작품 (스포츠, 바둑, 요리, 장인 대결물 포함)", {"성장", "승부"}),
+    ("상단, 교역, 기업·조직의 이권과 주도권을 두고 벌이는 경영 쟁탈전 서사", {"경영", "상업"}),
+    ("미지의 세계를 향한 탐험, 극한 생존, 로드무비 또는 유쾌한 버디 활극 명작", {"모험", "활극"}),
+    ("1990년대 이전의 시대를 초월한 고전 문학, 희곡, 연극 또는 고전 명작 영화", {"고전", "소설"}),
+    ("영미·일본 외 유럽, 중남미, 한국, 홍콩, 중국, 대만 등 비영미권 걸작 서사", {"비영미권", "영화"}),
 ]
+THEME_POOL = [t for t, _ in THEME_ITEMS]
+
+
+def _extract_tags_from_report(item: dict) -> set:
+    """리포트의 원작 정보 줄에서 매체/장르 축 태그 추출 (최근 발굴 편향 회피용)"""
+    text = ((item.get("title") or "") + " " + (item.get("markdown") or "")[:450]).lower()
+    tags = set()
+    rules = {
+        "게임": ["게임", "game", "비주얼 노벨", "rpg", "인디"],
+        "드라마": ["드라마", "시리즈", "tv", "미드", "영드", "일드", "hbo", "bbc"],
+        "영화": ["영화", "film"],
+        "소설": ["소설", "문학", "희곡", "연극", "novel"],
+        "만화": ["만화", "코믹", "그래픽 노블", "애니", "ova", "manga"],
+        "웹연재": ["팬픽", "웹연재", "웹소설", "레딧", "nosleep", "fanfiction"],
+        "범죄": ["범죄", "누아르", "느와르", "하이스트", "케이퍼"],
+        "추리": ["추리", "미스터리", "법정", "탐정"],
+        "스릴러": ["스릴러", "서스펜스", "호러", "공포"],
+        "서부극": ["서부", "웨스턴"],
+        "전쟁": ["전쟁", "군략", "용병", "밀리터리", "포위"],
+        "성장": ["스포츠", "바둑", "요리", "수련", "성장", "라이벌"],
+        "경영": ["경영", "상단", "기업", "교역", "경제"],
+        "모험": ["탐험", "생존", "로드무비", "버디", "모험", "활극"],
+        "판타지": ["판타지", "신화", "오컬트"],
+        "SF": ["sf", "타임루프", "디스토피아", "사이버"],
+    }
+    for tag, kws in rules.items():
+        if any(kw in text for kw in kws):
+            tags.add(tag)
+    return tags
+
+
+def pick_balanced_theme(recent_tag_counts: dict, used_themes: set) -> str:
+    """최근 아카이브에 적게 등장한 매체/장르 축의 테마를 우선 선택 (로테이션)"""
+    candidates = [(t, tags) for t, tags in THEME_ITEMS if t not in used_themes]
+    if not candidates:
+        candidates = list(THEME_ITEMS)
+    scored = []
+    for t, tags in candidates:
+        score = sum(recent_tag_counts.get(tag, 0) for tag in tags)
+        scored.append((score, t))
+    min_score = min(s for s, _ in scored)
+    # 최소 점수 구간(여유 +1) 내에서 랜덤 선택해 다양성과 균형 동시 확보
+    top_pool = [t for s, t in scored if s <= min_score + 1]
+    return random.choice(top_pool)
 
 def _get_firebase_auth():
     """Firebase 비공개 규칙 통과용 인증 (FIREBASE_DB_SECRET 또는 FIREBASE_SERVICE_ACCOUNT)"""
@@ -167,15 +229,28 @@ def push_to_firebase(report: dict):
         print(f"!! [120개 보관 정리 중 예외 (저장 자체는 완료)]: {e}")
 
 
-def fetch_existing_titles_from_firebase() -> list:
-    """Firebase 클라우드 아카이브에 이미 존재하는 모든 작품 제목을 실시간 조회 (중복 발굴 100% 방지용)"""
+def fetch_archive_context_from_firebase() -> tuple:
+    """Firebase 클라우드 아카이브에서 전체 제목 목록과 최근 8작품의 매체/장르 빈도를 1회 요청으로 조회"""
     try:
         _, data = _firebase_request("story_hunter/archive.json", method="GET", timeout=15)
         data = data or {}
-        return [v.get("title", "") for v in data.values() if isinstance(v, dict) and v.get("title")]
+        items = [v for v in data.values() if isinstance(v, dict) and v.get("title")]
+        titles = [v.get("title", "") for v in items]
+        recent_items = sorted(items, key=lambda x: x.get("timestamp", 0), reverse=True)[:8]
+        tag_counts = {}
+        for it in recent_items:
+            for tg in _extract_tags_from_report(it):
+                tag_counts[tg] = tag_counts.get(tg, 0) + 1
+        return titles, tag_counts
     except Exception as e:
         print(f"!! Firebase 기존 작품 목록 조회 실패 (로컬 이력으로 대체): {e}")
-        return []
+        return [], {}
+
+
+def fetch_existing_titles_from_firebase() -> list:
+    """Firebase 클라우드 아카이브에 이미 존재하는 모든 작품 제목을 실시간 조회 (중복 발굴 100% 방지용)"""
+    titles, _ = fetch_archive_context_from_firebase()
+    return titles
 
 
 def get_next_pacific_reset_info() -> dict:
@@ -235,10 +310,13 @@ def drain_pipeline_attempts(pipeline, stage: str):
     save_run_trace(RUN_TRACE)
 
 
-def discover_candidate(pipeline, all_existing_titles: list):
+def discover_candidate(pipeline, all_existing_titles: list, recent_tag_counts: dict = None):
     """1단계 발굴 + 1.5단계 검증 (경량 모델, Hydrogen 쿼터 0회). 성공 시 (work, verification), 실패 시 (None, None)"""
+    recent_tag_counts = recent_tag_counts or {}
+    used_themes = set()
     for attempt in range(MAX_DISCOVERY_ATTEMPTS):
-        selected_theme = random.choice(THEME_POOL)
+        selected_theme = pick_balanced_theme(recent_tag_counts, used_themes)
+        used_themes.add(selected_theme)
         print(f"\n>> [발굴/검증 시도 {attempt + 1}/{MAX_DISCOVERY_ATTEMPTS}] 테마: [{selected_theme}]")
         try:
             try:
@@ -249,13 +327,26 @@ def discover_candidate(pipeline, all_existing_titles: list):
                 continue
             candidate = candidates[0]
             cand_title = candidate.get("title", "")
+            cand_summary = candidate.get("summary", "")
             print(f">> 발굴 후보: {cand_title} ({candidate.get('media', '')})")
 
-            # 1차 코드 레벨 중복 차단
+            # 0차 코드 레벨 제목 오염 차단 ('~가 아닌', '~대신', '~제외' 등)
+            polluted = is_polluted_title(cand_title)
+            if polluted:
+                print(f"!! [1단계 오염 제목 차단]: '{cand_title}' (사유: {polluted}) → 재탐색")
+                continue
+
+            # 1차 코드 레벨 중복 및 동일 프랜차이즈 파생작 차단
             dup_match = is_duplicate_work(cand_title, all_existing_titles)
             if dup_match:
                 print(f"!! [1단계 중복 작품 차단]: '{cand_title}' ↔ 기존 '{dup_match}' 중복 감지!")
                 print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다른 작품 탐색")
+                all_existing_titles.append(cand_title)
+                continue
+
+            fran_match = find_franchise_overlap(cand_title, cand_summary, all_existing_titles)
+            if fran_match:
+                print(f"!! [1단계 동일 원작 파생작 차단]: '{cand_title}' — {fran_match} → 재탐색")
                 all_existing_titles.append(cand_title)
                 continue
 
@@ -267,11 +358,20 @@ def discover_candidate(pipeline, all_existing_titles: list):
                 drain_pipeline_attempts(pipeline, "step1.5")
             if verif.get("is_valid", False):
                 canonical_cand = verif.get("canonical_title", cand_title)
-                # 2차 코드 레벨 중복 차단 (공식 원제 정규화 후 재검사)
+                polluted2 = is_polluted_title(canonical_cand)
+                if polluted2:
+                    print(f"!! [1.5단계 오염 제목 차단]: '{canonical_cand}' (사유: {polluted2}) → 재탐색")
+                    continue
+                # 2차 코드 레벨 중복 및 동일 프랜차이즈 차단 (공식 원제 정규화 후 재검사)
                 dup_match2 = is_duplicate_work(canonical_cand, all_existing_titles)
                 if dup_match2:
                     print(f"!! [1.5단계 중복 작품 차단]: '{canonical_cand}' ↔ 기존 '{dup_match2}' 중복 감지!")
                     print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다른 작품 탐색")
+                    all_existing_titles.append(canonical_cand)
+                    continue
+                fran_match2 = find_franchise_overlap(canonical_cand, cand_summary, all_existing_titles)
+                if fran_match2:
+                    print(f"!! [1.5단계 동일 원작 파생작 차단]: '{canonical_cand}' — {fran_match2} → 재탐색")
                     all_existing_titles.append(canonical_cand)
                     continue
 
@@ -389,10 +489,12 @@ def run_single_auto_pipeline():
 
     pipeline = StoryHunterPipeline(storage_dir="storage")
 
-    # 클라우드(Firebase) + 로컬 아카이브 전체 제목 실시간 동기화 (수동/자동 합산 중복 100% 차단)
-    cloud_titles = fetch_existing_titles_from_firebase()
+    # 클라우드(Firebase) + 로컬 아카이브 전체 제목 및 최근 8작품 매체/장르 분포 동기화
+    cloud_titles, recent_tag_counts = fetch_archive_context_from_firebase()
     all_existing_titles = list(set(pipeline.get_history() + cloud_titles))
     print(f">> [중복 방지 동기화] 클라우드+로컬 기존 작품 {len(all_existing_titles)}개 제외 목록 확보")
+    if recent_tag_counts:
+        print(f">> [편향 회피 로테이션] 최근 8작품 분포: {recent_tag_counts}")
 
     combined_data = None
     target_work = None
@@ -403,7 +505,7 @@ def run_single_auto_pipeline():
 
     for adapt_round in range(1, MAX_ADAPT_ROUNDS + 1):
         # 1. 숨은 명작 발굴 및 1.5단계 경량 팩트체크 검증 (Gemini 4 Hydrogen 쿼터 낭비 100% 방지)
-        target_work, verification = discover_candidate(pipeline, all_existing_titles)
+        target_work, verification = discover_candidate(pipeline, all_existing_titles, recent_tag_counts)
         if not target_work or not verification:
             log_run_failure("1단계/1.5단계 발굴 및 검증", "유효한 실존 작품 후보 확보 실패")
 
