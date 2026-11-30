@@ -576,27 +576,22 @@
         </div>
       </div>
 
-      <!-- 3개 일괄 발굴 옵션 (하단 접힘 형태) -->
-      <details style="margin-top: 1.5rem; background: #fff; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.8rem 1rem;">
-        <summary style="font-size: 0.9rem; font-weight: 600; color: var(--text-muted); cursor: pointer;">
-          ⚙️ 이전 방식 (3~5개 후보 먼저 발굴 후 수동 선택) 보기
-        </summary>
-        <div style="margin-top: 1rem;">
-          <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
-            <button class="btn btn-secondary" onclick="startLegacyDiscovery()">🔍 3개 후보 작품 목록 발굴</button>
-            <button class="btn btn-secondary" onclick="toggleSelectAll(true)">전체 선택</button>
-            <button class="btn btn-secondary" onclick="toggleSelectAll(false)">선택 해제</button>
-          </div>
-          <div id="works-container">
-            <p style="color: var(--text-muted); font-size: 0.88rem;">[3개 후보 발굴] 버튼을 누르면 후보 목록이 이곳에 나타납니다.</p>
-          </div>
-          <div id="batch-action-bar" style="margin-top: 1rem; display: none;">
-            <button id="btn-batch-adapt" class="btn btn-primary" style="width: 100%;" onclick="adaptSelectedWorks()">
-              선택한 <span id="selected-badge">0</span>개 작품 변환 실행
-            </button>
+      <!-- 💾 클라우드 임시보관함 (검증 완료 작품 지속 보관 & 클릭 시 표시) -->
+      <div id="pending-vault-section" style="margin-top: 1.5rem; background: #fff; border: 1px solid #fcd34d; border-radius: 10px; padding: 0.9rem 1.05rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+          <button id="btn-toggle-pending-vault" class="btn btn-secondary" onclick="togglePendingVault()" style="background: #fffbeb; border-color: #f59e0b; color: #92400e; font-weight: 700;">
+            💾 임시보관 중인 작품으로 진행하기 (<span id="pending-queue-count">0</span>건)
+          </button>
+          <span style="font-size: 0.8rem; color: var(--text-muted);">
+            1/1.5단계 통과 후 2단계가 실패한 작품이 클라우드에 자동 누적 보관됩니다. (새로고침·기기 변경·다른 실행에도 유지)
+          </span>
+        </div>
+        <div id="pending-vault-panel" style="display: none; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px dashed #fcd34d;">
+          <div id="pending-vault-list" style="display: flex; flex-direction: column; gap: 0.65rem;">
+            <p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">임시보관 중인 작품이 없습니다.</p>
           </div>
         </div>
-      </details>
+      </div>
     </section>
 
     <!-- [비활성화됨] Tab 2: 직접 작품 입력
@@ -1985,8 +1980,12 @@
     }
   }
 
-  const PENDING_WORK_STORAGE_KEY = 'story_hunter_pending_work';
+  const PENDING_WORK_STORAGE_KEY = 'story_hunter_pending_work'; // 구버전 단일 키(자동 마이그레이션용)
+  const PENDING_WORKS_STORAGE_KEY = 'story_hunter_pending_works';
+  const MAX_PENDING_WORKS = 30;
+  let pendingWorks = [];
   let pendingCandidate = null;
+  let pendingVaultListenerAttached = false;
 
   function escapeHtmlText(str) {
     return String(str || '')
@@ -1997,12 +1996,68 @@
       .replace(/'/g, '&#39;');
   }
 
+  function togglePendingVault(forceOpen = null) {
+    const panel = document.getElementById('pending-vault-panel');
+    if (!panel) return;
+    const nextOpen = forceOpen !== null ? forceOpen : (panel.style.display === 'none' || !panel.style.display);
+    panel.style.display = nextOpen ? 'block' : 'none';
+    if (nextOpen) renderPendingVaultList();
+  }
+
+  function renderPendingVaultList() {
+    const countEl = document.getElementById('pending-queue-count');
+    const listEl = document.getElementById('pending-vault-list');
+    if (countEl) countEl.innerText = pendingWorks.length;
+    if (!listEl) return;
+
+    if (!pendingWorks.length) {
+      listEl.innerHTML = `<p style="margin: 0; font-size: 0.86rem; color: var(--text-muted);">임시보관 중인 작품이 없습니다. 1/1.5단계 검증 후 2단계에서 오류가 나면 자동으로 이곳에 누적 보관됩니다.</p>`;
+      return;
+    }
+
+    const isBusy = !!document.getElementById('btn-discover-single')?.disabled;
+    listEl.innerHTML = pendingWorks.map(item => {
+      const work = item.work || {};
+      const title = item.canonicalTitle || work.title || '(제목 없음)';
+      const metaParts = [work.media, work.year].filter(Boolean).join(', ');
+      const metaLabel = metaParts ? ` (${escapeHtmlText(metaParts)})` : '';
+      const creatorLabel = item.creator ? ` · 원작: ${escapeHtmlText(item.creator)}` : '';
+      const savedDate = item.savedDate || (item.savedAt ? formatAppDate(new Date(item.savedAt)) : '');
+      const summaryPreview = String(work.summary || '').slice(0, 110);
+      const resumeBadge = item.activeInteraction?.id
+        ? `<span style="display:inline-block; margin-left:0.35rem; padding:0.08rem 0.4rem; border-radius:999px; background:#dbeafe; color:#1e40af; font-size:0.72rem; font-weight:600;">⚡ 서버 작업 ID 보존</span>`
+        : '';
+
+      return `<div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; padding:0.7rem 0.85rem; background:#fffbeb; border:1px solid #fde68a; border-radius:8px;">
+        <div style="flex:1; min-width:220px;">
+          <div style="font-size:0.9rem; font-weight:700; color:#78350f;">
+            📌 ${escapeHtmlText(title)}${metaLabel}${resumeBadge}
+          </div>
+          <div style="font-size:0.78rem; color:#92400e; margin-top:0.15rem;">
+            보관: ${escapeHtmlText(savedDate)}${creatorLabel}
+          </div>
+          ${summaryPreview ? `<div style="font-size:0.8rem; color:#475569; margin-top:0.25rem; line-height:1.4;">${escapeHtmlText(summaryPreview)}${String(work.summary || '').length > 110 ? '…' : ''}</div>` : ''}
+        </div>
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-shrink:0;">
+          <button class="btn btn-primary btn-pending-run" ${isBusy ? 'disabled' : ''} onclick="retryPendingStage2('${escapeHtmlText(item.id)}')" style="padding:0.45rem 0.8rem; font-size:0.83rem; white-space:nowrap;">
+            🔄 2단계 치환 진행
+          </button>
+          <button class="btn btn-secondary btn-pending-del" ${isBusy ? 'disabled' : ''} onclick="removePendingCandidate('${escapeHtmlText(item.id)}')" title="이 작품만 임시보관함에서 삭제" style="padding:0.45rem 0.65rem; font-size:0.8rem; white-space:nowrap;">
+            ✕ 삭제
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
   function renderPendingCandidateBox() {
+    renderPendingVaultList();
     const box = document.getElementById('pending-retry-box');
     const infoEl = document.getElementById('pending-retry-info');
     const retryBtn = document.getElementById('btn-retry-stage2');
     if (!box || !infoEl || !retryBtn) return;
 
+    pendingCandidate = pendingWorks[0] || null;
     if (!pendingCandidate || !pendingCandidate.work || !pendingCandidate.canonicalTitle) {
       box.style.display = 'none';
       return;
@@ -2013,10 +2068,11 @@
     const metaParts = [work.media, work.year].filter(Boolean).join(', ');
     const metaLabel = metaParts ? ` (${escapeHtmlText(metaParts)})` : '';
     const creatorLabel = creator ? ` · 원작: ${escapeHtmlText(creator)}` : '';
+    const extraCount = pendingWorks.length > 1 ? ` (외 ${pendingWorks.length - 1}건 하단 임시보관함에 보관 중)` : '';
     const resumeHint = pendingCandidate.activeInteraction?.id
       ? ' · ⚡ 서버 백그라운드 작업 ID 보존됨 (재시도 시 0쿼터 결과 조회 우선)'
       : '';
-    infoEl.innerHTML = `<strong>${escapeHtmlText(canonicalTitle)}</strong>${metaLabel}${creatorLabel} — 1/1.5단계 검증 결과가 보존되어 있습니다.${resumeHint}`;
+    infoEl.innerHTML = `<strong>${escapeHtmlText(canonicalTitle)}</strong>${metaLabel}${creatorLabel} — 1/1.5단계 검증 결과가 보존되어 있습니다.${escapeHtmlText(extraCount)}${resumeHint}`;
 
     if (!retryBtn.disabled) {
       const shortTitle = canonicalTitle.length > 24 ? canonicalTitle.slice(0, 24) + '…' : canonicalTitle;
@@ -2024,41 +2080,143 @@
     }
   }
 
-  function savePendingCandidate(candidate) {
-    pendingCandidate = candidate;
+  function syncPendingWorksLocal() {
     try {
-      localStorage.setItem(PENDING_WORK_STORAGE_KEY, JSON.stringify(candidate));
+      localStorage.setItem(PENDING_WORKS_STORAGE_KEY, JSON.stringify(pendingWorks.slice(0, MAX_PENDING_WORKS)));
     } catch (e) {
-      console.warn('임시 발굴작 저장 실패:', e);
+      console.warn('로컬 임시보관함 저장 실패:', e);
     }
-    renderPendingCandidateBox();
   }
 
-  function clearPendingCandidate() {
-    pendingCandidate = null;
+  function savePendingCandidate(candidate) {
+    if (!candidate || !candidate.work || !candidate.canonicalTitle) return candidate;
+    const existingById = candidate.id ? pendingWorks.find(x => x.id === candidate.id) : null;
+    const existingByTitle = !existingById
+      ? pendingWorks.find(x => x.canonicalTitle === candidate.canonicalTitle)
+      : null;
+    const target = existingById || existingByTitle;
+
+    const item = {
+      ...candidate,
+      id: target?.id || candidate.id || ('pend_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+      savedAt: candidate.savedAt || Date.now(),
+      savedDate: candidate.savedDate || formatAppDate()
+    };
+    candidate.id = item.id;
+
+    pendingWorks = [item, ...pendingWorks.filter(x => x.id !== item.id)]
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+
+    // 최대 개수 초과 시 오래된 항목 정리
+    const overflow = pendingWorks.slice(MAX_PENDING_WORKS);
+    pendingWorks = pendingWorks.slice(0, MAX_PENDING_WORKS);
+    pendingCandidate = pendingWorks[0] || null;
+
+    syncPendingWorksLocal();
     try {
-      localStorage.removeItem(PENDING_WORK_STORAGE_KEY);
+      if (typeof db !== 'undefined' && db && currentUser) {
+        db.ref('story_hunter/pending_works/' + item.id).set(item).catch(err => {
+          console.warn('Firebase 임시보관함 저장 실패:', err);
+        });
+        overflow.forEach(old => {
+          db.ref('story_hunter/pending_works/' + old.id).remove().catch(() => {});
+        });
+      }
+    } catch (e) {
+      console.warn('Firebase 임시보관함 저장 예외:', e);
+    }
+    renderPendingCandidateBox();
+    return item;
+  }
+
+  function removePendingCandidate(id) {
+    const targetId = id || pendingCandidate?.id;
+    if (!targetId) return;
+    pendingWorks = pendingWorks.filter(x => x.id !== targetId);
+    pendingCandidate = pendingWorks[0] || null;
+    syncPendingWorksLocal();
+    try {
+      if (typeof db !== 'undefined' && db && currentUser) {
+        db.ref('story_hunter/pending_works/' + targetId).remove().catch(() => {});
+      }
     } catch (e) {}
     renderPendingCandidateBox();
   }
 
+  function clearPendingCandidate() {
+    if (pendingCandidate?.id) {
+      removePendingCandidate(pendingCandidate.id);
+    }
+  }
+
   function loadPendingCandidate() {
+    let localList = [];
     try {
-      const raw = localStorage.getItem(PENDING_WORK_STORAGE_KEY);
-      if (!raw) {
-        renderPendingCandidateBox();
-        return;
+      const rawArr = localStorage.getItem(PENDING_WORKS_STORAGE_KEY);
+      if (rawArr) {
+        const parsed = JSON.parse(rawArr);
+        if (Array.isArray(parsed)) {
+          localList = parsed.filter(x => x && x.id && x.work && x.verifData && x.canonicalTitle);
+        }
       }
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.work && parsed.verifData && parsed.canonicalTitle) {
-        pendingCandidate = parsed;
-      } else {
+      // 구버전 단일 키(story_hunter_pending_work)가 남아있으면 자동 마이그레이션
+      const legacyRaw = localStorage.getItem(PENDING_WORK_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        if (legacy && legacy.work && legacy.verifData && legacy.canonicalTitle) {
+          const migrated = {
+            ...legacy,
+            id: legacy.id || ('pend_' + (legacy.savedAt || Date.now()) + '_mig'),
+            savedAt: legacy.savedAt || Date.now(),
+            savedDate: legacy.savedDate || formatAppDate(new Date(legacy.savedAt || Date.now()))
+          };
+          if (!localList.some(x => x.canonicalTitle === migrated.canonicalTitle)) {
+            localList.unshift(migrated);
+          }
+        }
         localStorage.removeItem(PENDING_WORK_STORAGE_KEY);
       }
     } catch (e) {
-      pendingCandidate = null;
+      localList = [];
     }
+
+    pendingWorks = localList.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)).slice(0, MAX_PENDING_WORKS);
+    pendingCandidate = pendingWorks[0] || null;
+    syncPendingWorksLocal();
     renderPendingCandidateBox();
+
+    // Firebase 클라우드 임시보관함 실시간 동기화 (PC/모바일/재접속 유지)
+    try {
+      if (typeof db !== 'undefined' && db && currentUser && !pendingVaultListenerAttached) {
+        pendingVaultListenerAttached = true;
+        db.ref('story_hunter/pending_works').on('value', snap => {
+          const val = snap.val();
+          if (val && typeof val === 'object') {
+            const cloudItems = Object.entries(val)
+              .map(([k, v]) => (v && typeof v === 'object' ? { id: v.id || k, ...v } : null))
+              .filter(x => x && x.work && x.verifData && x.canonicalTitle);
+            pendingWorks = cloudItems
+              .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+              .slice(0, MAX_PENDING_WORKS);
+            pendingCandidate = pendingWorks[0] || null;
+            syncPendingWorksLocal();
+            renderPendingCandidateBox();
+          } else if (pendingWorks.length > 0) {
+            // 로컬에만 있던 기존 항목이 있으면 클라우드로 자동 백업
+            pendingWorks.forEach(it => {
+              db.ref('story_hunter/pending_works/' + it.id).set(it).catch(() => {});
+            });
+          } else {
+            pendingWorks = [];
+            pendingCandidate = null;
+            syncPendingWorksLocal();
+            renderPendingCandidateBox();
+          }
+        }, err => {
+          console.warn('Firebase 임시보관함 동기화 오류:', err);
+        });
+      }
+    } catch (e) {}
   }
 
   function setPipelineButtonsDisabled(disabled) {
@@ -2068,6 +2226,9 @@
     if (discoverBtn) discoverBtn.disabled = disabled;
     if (retryBtn) retryBtn.disabled = disabled;
     if (clearBtn) clearBtn.disabled = disabled;
+    document.querySelectorAll('.btn-pending-run, .btn-pending-del').forEach(el => {
+      el.disabled = disabled;
+    });
   }
 
   function isNonJsonText(text) {
@@ -2255,7 +2416,11 @@ ${work.summary || ""}
     updateTabBadges();
 
     latestReport = report;
-    clearPendingCandidate();
+    if (candidate.id) {
+      removePendingCandidate(candidate.id);
+    } else {
+      clearPendingCandidate();
+    }
 
     if (runTrace) {
       finalizeRunTrace(runTrace, {
@@ -2279,9 +2444,12 @@ ${work.summary || ""}
     openModal(report.id, report.title, report.markdown);
   }
 
-  async function retryPendingStage2() {
-    if (!pendingCandidate || !pendingCandidate.work || !pendingCandidate.verifData) {
-      alert('다시 시도할 발굴 작품이 없습니다.');
+  async function retryPendingStage2(candidateId = null) {
+    const targetCandidate = candidateId
+      ? pendingWorks.find(x => x.id === candidateId)
+      : (pendingCandidate || pendingWorks[0]);
+    if (!targetCandidate || !targetCandidate.work || !targetCandidate.verifData) {
+      alert('다시 시도할 임시보관 작품이 없습니다.');
       renderPendingCandidateBox();
       return;
     }
@@ -2294,15 +2462,16 @@ ${work.summary || ""}
     setPipelineButtonsDisabled(true);
     progressBox.style.display = 'block';
     logList.innerHTML = '';
+    progressBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
     const startTimeMs = Date.now();
     let step2StartMs = startTimeMs;
     const runTrace = createRunTrace('retry_stage2');
-    runTrace.workTitle = pendingCandidate.canonicalTitle || '';
+    runTrace.workTitle = targetCandidate.canonicalTitle || '';
     persistRunTrace(runTrace);
 
     totalTimerEl.innerText = '진행 중';
-    retryBtn.innerHTML = `<span class="loading-spinner"></span> 2단계 치환 재시도 중 (진행 중)`;
+    if (retryBtn) retryBtn.innerHTML = `<span class="loading-spinner"></span> 2단계 치환 재시도 중 (진행 중)`;
 
     const timerInterval = setInterval(() => {
       const bucket = Math.floor((Date.now() - step2StartMs) / 10000) * 10;
@@ -2310,19 +2479,19 @@ ${work.summary || ""}
       totalTimerEl.innerText = label;
       const step2El = document.getElementById('log-step2-timer');
       if (step2El) step2El.innerText = label;
-      retryBtn.innerHTML = `<span class="loading-spinner"></span> 2단계 치환 재시도 중 (${label})`;
+      if (retryBtn) retryBtn.innerHTML = `<span class="loading-spinner"></span> 2단계 치환 재시도 중 (${label})`;
     }, 10000);
 
     try {
       const apiKey = await getGeminiApiKey();
-      const { work, canonicalTitle, creator } = pendingCandidate;
+      const { work, canonicalTitle, creator } = targetCandidate;
       appendDiscoverLog(
         `log-restored`,
-        `<span>💾</span><div><strong>[보존된 1/1.5단계 불러오기]</strong> — 대상: <strong>${escapeHtmlText(canonicalTitle)}</strong> (${escapeHtmlText(work.media || '')}, ${escapeHtmlText(work.year || '')}${creator ? ' · 원작: ' + escapeHtmlText(creator) : ''})</div>`,
+        `<span>💾</span><div><strong>[임시보관함에서 불러오기]</strong> — 대상: <strong>${escapeHtmlText(canonicalTitle)}</strong> (${escapeHtmlText(work.media || '')}, ${escapeHtmlText(work.year || '')}${creator ? ' · 원작: ' + escapeHtmlText(creator) : ''})</div>`,
         '#f0fdf4'
       );
 
-      await executeStage2Adaptation(pendingCandidate, {
+      await executeStage2Adaptation(targetCandidate, {
         apiKey,
         startTimeMs,
         totalTimerEl,
@@ -2341,7 +2510,7 @@ ${work.summary || ""}
         `<span>❌</span><div style="color:#dc2626;"><strong>[오류 발생]</strong> ${escapeHtmlText(err.message)} <button onclick="openRunLogModal()" style="margin-left:0.4rem; padding:0.15rem 0.5rem; font-size:0.78rem; border:1px solid #fca5a5; border-radius:4px; background:#fff; color:#991b1b; cursor:pointer;">📋 상세 로그 보기</button></div>`,
         '#fef2f2'
       );
-      alert(`2단계 치환 재시도 중 오류: ${err.message}\n발굴된 작품은 계속 보관되며, 상단 [📋 로그]에서 상세 내역을 확인하실 수 있습니다.`);
+      alert(`2단계 치환 재시도 중 오류: ${err.message}\n발굴된 작품은 클라우드 임시보관함에 계속 유지되며, 상단 [📋 로그]에서 상세 내역을 확인하실 수 있습니다.`);
     } finally {
       clearInterval(timerInterval);
       setPipelineButtonsDisabled(false);
