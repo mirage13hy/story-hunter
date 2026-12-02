@@ -21,6 +21,7 @@ load_dotenv()
 KST = timezone(timedelta(hours=9))
 
 MAX_RUN_LOGS = 200          # Firebase 실행 로그 보관 한도
+MAX_ARCHIVE_ITEMS = 500     # Firebase 전체 무협 아카이브 보관 한도 (채택작은 초과 시에도 영구 보존)
 MAX_TRACE_ATTEMPTS = 80     # 1회 실행당 기록할 모델 호출 시도 수 상한
 MAX_DISCOVERY_ATTEMPTS = 8  # 1단계/1.5단계 발굴·검증 시도 횟수 (경량 모델, Hydrogen 쿼터 0회)
 MAX_ADAPT_ROUNDS = 2        # 거절성 응답 시 다른 작품으로 재발굴하는 최대 라운드
@@ -209,14 +210,14 @@ def push_to_firebase(report: dict):
     print(f">> [Firebase 클라우드 DB 저장 완료]: {report_id}")
 
     try:
-        # 최대 120개 초과 시 가장 오래된 항목 정리 (채택 안 된 항목 우선 정리)
+        # 최대 보관 한도 초과 시 가장 오래된 항목 정리 (채택 안 된 항목 우선 정리)
         _, all_data = _firebase_request("story_hunter/archive.json", method="GET", timeout=15)
         all_data = all_data or {}
 
-        if len(all_data) > 120:
-            print(f">> 현재 보관량 {len(all_data)}개 (상한 120개 초과 감지). 오래된 비채택 리포트를 정리합니다...")
+        if len(all_data) > MAX_ARCHIVE_ITEMS:
+            print(f">> 현재 보관량 {len(all_data)}개 (상한 {MAX_ARCHIVE_ITEMS}개 초과 감지). 오래된 비채택 리포트를 정리합니다...")
             sorted_items = sorted(all_data.items(), key=lambda x: x[1].get("timestamp", 0))
-            excess_count = len(all_data) - 120
+            excess_count = len(all_data) - MAX_ARCHIVE_ITEMS
             deleted = 0
             for item_id, item_val in sorted_items:
                 if not item_val.get("isAdopted", False):  # 채택된 중요 리포트는 보존
@@ -226,7 +227,7 @@ def push_to_firebase(report: dict):
                         break
             print(f">> 총 {deleted}개의 이전 보관 항목이 정리되었습니다.")
     except Exception as e:
-        print(f"!! [120개 보관 정리 중 예외 (저장 자체는 완료)]: {e}")
+        print(f"!! [{MAX_ARCHIVE_ITEMS}개 보관 정리 중 예외 (저장 자체는 완료)]: {e}")
 
 
 def fetch_archive_context_from_firebase() -> tuple:

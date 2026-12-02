@@ -324,7 +324,7 @@ class StoryHunterPipeline:
         for t in (history + (extra_exclude or [])):
             if t and t not in combined:
                 combined.append(t)
-        history_str = ", ".join(combined[-150:]) if combined else "없음"
+        history_str = ", ".join(combined[-500:]) if combined else "없음"
 
         prompt = f"""
 웹소설 에피소드 소스로 활용하기에 뛰어난 다양한 장르와 매체의 숨은 작품 {count}개를 발굴하고 추천해주세요.
