@@ -1,12 +1,8 @@
 name: Scheduled Story Hunter (Auto 1 Work per Run)
 
 on:
-  schedule:
-    # 한국 시간(KST = UTC+9) 밤~새벽 집중형 일 9회 스케줄 (범위 문법 3줄 압축)
-    - cron: '50 13 * * *'     # KST 22:50 (밤 10시 50분)
-    - cron: '35 14 * * *'     # KST 23:35 (밤 11시 35분)
-    - cron: '25 15-21 * * *'  # KST 00:25, 01:25, 02:25, 03:25, 04:25, 05:25, 06:25 (7회)
-  workflow_dispatch: {} # 수동 및 외부 크론(cron-job.org) 정시 트리거 지원
+  # 외부 크론(cron-job.org)에서 정시 호출 + GitHub 수동 실행 전용 (GitHub 내부 schedule 중복 방지)
+  workflow_dispatch: {}
 
 concurrency:
   group: story-hunter-worker
