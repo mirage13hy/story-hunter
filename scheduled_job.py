@@ -486,7 +486,7 @@ def run_single_auto_pipeline():
     if paused_until:
         print(f">> [일일 한도 리셋 대기 중] {paused_until}까지 일시 정지 설정됨 → Gemini API 호출 없이 정상 종료합니다.")
         print("=" * 65)
-        return
+        return "quota_paused"
 
     pipeline = StoryHunterPipeline(storage_dir="storage")
 
@@ -533,7 +533,7 @@ def run_single_auto_pipeline():
                               "totalSec": round(time.time() - RUN_START, 1)})
             save_run_trace(RUN_TRACE, prune=True)
             print("=" * 65)
-            return
+            return "quota_paused"
         except AdaptationRefusalError as refusal:
             print(f"!! [거절성 응답 감지] {refusal}")
             all_existing_titles.append(canonical_title)
@@ -585,6 +585,58 @@ def run_single_auto_pipeline():
     print(f">> [성공 완료!]: {canonical_title}")
     print(f">> 로컬 저장 경로: {filepath.resolve()}")
     print("=" * 65)
+    return "success"
+
+
+def run_batch_pipeline(repeat_count: int = 1, interval_minutes: int = 20):
+    """단발(1회) 또는 간격을 둔 연속(3회/5회) 자동 실행 래퍼"""
+    repeat_count = max(1, min(int(repeat_count), 5))
+    interval_minutes = max(1, min(int(interval_minutes), 60))
+
+    if repeat_count == 1:
+        run_single_auto_pipeline()
+        return
+
+    print(f"\n>>> [연속 발굴 모드 시작] 총 {repeat_count}회 실행 · 회차 간격 {interval_minutes}분")
+    succeeded = 0
+    failed = 0
+    paused = False
+
+    for idx in range(1, repeat_count + 1):
+        print(f"\n>>> ========== [연속 실행 {idx}/{repeat_count}회차] ==========")
+        try:
+            outcome = run_single_auto_pipeline()
+            if outcome == "quota_paused":
+                paused = True
+                print(f">>> [연속 실행 조기 종료] 일일 한도 대기 상태 진입 → 남은 회차({repeat_count - idx}회)를 중단합니다.")
+                break
+            succeeded += 1
+        except SystemExit as se:
+            if se.code in (None, 0):
+                succeeded += 1
+            else:
+                failed += 1
+                print(f">>> [{idx}/{repeat_count}회차 실패] 다음 회차 진행을 위해 대기합니다.")
+        except Exception as exc:
+            failed += 1
+            print(f">>> [{idx}/{repeat_count}회차 예외]: {exc}")
+
+        if idx < repeat_count:
+            print(f">>> [{idx}/{repeat_count}회차 종료] {interval_minutes}분 대기 후 {idx + 1}회차를 시작합니다...")
+            time.sleep(interval_minutes * 60)
+
+    print(f"\n>>> [연속 발굴 모드 종료] 성공 {succeeded}건 / 실패 {failed}건" + (" (일일 한도 대기로 조기 종료)" if paused else ""))
+    if succeeded == 0 and not paused:
+        sys.exit(1)
+
 
 if __name__ == "__main__":
-    run_single_auto_pipeline()
+    try:
+        _repeat = int(os.environ.get("REPEAT_COUNT", "1").strip() or "1")
+    except ValueError:
+        _repeat = 1
+    try:
+        _interval = int(os.environ.get("INTERVAL_MINUTES", "20").strip() or "20")
+    except ValueError:
+        _interval = 20
+    run_batch_pipeline(_repeat, _interval)
