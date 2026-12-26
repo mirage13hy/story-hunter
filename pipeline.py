@@ -15,9 +15,9 @@ from google import genai
 from google.genai import types
 
 DISCOVERY_MODEL = "gemini-3.5-flash-lite"
-ADAPTATION_MODEL = "gemini-4-hydrogen"
-# 정통무협 치환: Gemini 4 Hydrogen 우선 -> 실패/한도 시 Gemini 3.8 Flash까지만 폴백 허용 (3.5 이하 저품질 폴백 금지)
-FALLBACK_ADAPTATION_MODELS = ["gemini-3.8-flash"]
+ADAPTATION_MODEL = "gemini-4-helium"
+# 정통무협 치환: Gemini 4 Helium 우선 -> 실패/한도 시 Gemini 4 Hydrogen으로 폴백 (3.8 Flash 이하 미적용)
+FALLBACK_ADAPTATION_MODELS = ["gemini-4-hydrogen"]
 FALLBACK_DISCOVERY_MODELS = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
 
 
@@ -311,7 +311,7 @@ class StoryHunterPipeline:
 
         if model == ADAPTATION_MODEL and all_daily_exhausted:
             raise DailyQuotaExhaustedError(
-                f"허용된 치환 모델(Gemini 4 Hydrogen & 3.8 Flash)의 일일 한도가 모두 소진되었습니다. ({last_error})"
+                f"허용된 치환 모델(Gemini 4 Helium & Hydrogen)의 일일 한도가 모두 소진되었습니다. ({last_error})"
             )
 
         # 모든 모델 및 재시도 실패 시 예외 발생

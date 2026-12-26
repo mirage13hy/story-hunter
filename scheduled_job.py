@@ -521,12 +521,12 @@ def run_single_auto_pipeline():
 
         # 2단계 & 3단계 통합: 에피소드 서사 분석 + 정통무협 치환 (Gemini 4 Hydrogen 단 1회 호출로 쿼터 극대화!)
         print(f"\n>> 2단계: 에피소드 서사 분석 & 정통무협 치환 일체형 실행 (우선 모델: {ADAPTATION_MODEL}) [라운드 {adapt_round}/{MAX_ADAPT_ROUNDS}]...")
-        print(f">> [Gemini 4 Hydrogen 1회 호출로 분석과 치환을 완결하여 쿼터를 50% 절약합니다.]")
+        print(f">> [Gemini 4 Helium 1회 호출(폴백: Hydrogen)로 분석과 치환을 완결하여 쿼터를 50% 절약합니다.]")
         try:
             combined_data, used_model = adapt_candidate(pipeline, target_work, canonical_title, creator, ref_sources_str)
             break
         except DailyQuotaExhaustedError as qe:
-            print(f"\n>> [Gemini 4 Hydrogen 일일 한도 소진]: {qe}")
+            print(f"\n>> [Gemini 4 Helium & Hydrogen 일일 한도 소진]: {qe}")
             set_quota_pause_until(str(qe))
             print(">> 하위 모델로 전환하지 않고 다음 리셋 시각까지 이번 회차를 정상 종료합니다.")
             RUN_TRACE.update({"status": "quota_paused", "finalError": str(qe)[:600],
