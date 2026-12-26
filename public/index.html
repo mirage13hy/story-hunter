@@ -1002,6 +1002,7 @@
           console.warn('로컬 아카이브 캐시 용량 초과(클라우드 정상 유지):', e);
         }
         initBaselineIfFirstVisit();
+        pruneCompletedPendingWorks();
         updateTabBadges();
         renderAllArchiveList();
       } else {
@@ -2284,15 +2285,49 @@
     return item;
   }
 
-  function removePendingCandidate(id) {
+  function removePendingCandidate(id, canonicalTitle = null) {
     const targetId = id || pendingCandidate?.id;
-    if (!targetId) return;
-    pendingWorks = pendingWorks.filter(x => x.id !== targetId);
+    const targetTitle = canonicalTitle || pendingWorks.find(x => x.id === targetId)?.canonicalTitle || '';
+    const toRemove = pendingWorks.filter(x =>
+      (targetId && x.id === targetId) ||
+      (targetTitle && (x.canonicalTitle === targetTitle || x.work?.title === targetTitle))
+    );
+    const idsToDelete = new Set(toRemove.map(x => x.id));
+    if (targetId) idsToDelete.add(targetId);
+
+    pendingWorks = pendingWorks.filter(x => !idsToDelete.has(x.id));
+    pendingCandidate = pendingWorks[0] || null;
+    syncPendingWorksLocal();
+    try { localStorage.removeItem(PENDING_WORK_STORAGE_KEY); } catch (e) {}
+    try {
+      if (typeof db !== 'undefined' && db && currentUser) {
+        idsToDelete.forEach(delId => {
+          db.ref('story_hunter/pending_works/' + delId).remove().catch(() => {});
+        });
+      }
+    } catch (e) {}
+    renderPendingCandidateBox();
+  }
+
+  function pruneCompletedPendingWorks() {
+    if (!pendingWorks.length || !archiveReports.length) return;
+    const archivedTitles = archiveReports.map(r => r.title).filter(Boolean);
+    const completed = pendingWorks.filter(item => {
+      const t1 = item.canonicalTitle || '';
+      const t2 = item.work?.title || '';
+      return (t1 && (archivedTitles.includes(t1) || findDuplicateWork(t1, archivedTitles)))
+        || (t2 && (archivedTitles.includes(t2) || findDuplicateWork(t2, archivedTitles)));
+    });
+    if (!completed.length) return;
+    const completedIds = new Set(completed.map(x => x.id));
+    pendingWorks = pendingWorks.filter(x => !completedIds.has(x.id));
     pendingCandidate = pendingWorks[0] || null;
     syncPendingWorksLocal();
     try {
       if (typeof db !== 'undefined' && db && currentUser) {
-        db.ref('story_hunter/pending_works/' + targetId).remove().catch(() => {});
+        completedIds.forEach(delId => {
+          db.ref('story_hunter/pending_works/' + delId).remove().catch(() => {});
+        });
       }
     } catch (e) {}
     renderPendingCandidateBox();
@@ -2354,6 +2389,7 @@
               .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
               .slice(0, MAX_PENDING_WORKS);
             pendingCandidate = pendingWorks[0] || null;
+            pruneCompletedPendingWorks();
             syncPendingWorksLocal();
             renderPendingCandidateBox();
           } else if (pendingWorks.length > 0) {
@@ -2571,11 +2607,7 @@ ${work.summary || ""}
     updateTabBadges();
 
     latestReport = report;
-    if (candidate.id) {
-      removePendingCandidate(candidate.id);
-    } else {
-      clearPendingCandidate();
-    }
+    removePendingCandidate(candidate.id, canonicalTitle);
 
     if (runTrace) {
       finalizeRunTrace(runTrace, {
