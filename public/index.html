@@ -139,20 +139,41 @@
     .user-profile-badge {
       display: flex;
       align-items: center;
-      gap: 0.6rem;
-      background: rgba(255,255,255,0.15);
-      padding: 0.5rem 0.9rem;
-      border-radius: 30px;
-      font-size: 0.85rem;
+      gap: 0.45rem;
+      background: rgba(255,255,255,0.14);
+      padding: 0.4rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      flex-shrink: 0;
     }
     .user-profile-badge button {
-      background: none;
-      border: 1px solid rgba(255,255,255,0.4);
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.35);
       color: white;
-      padding: 0.2rem 0.6rem;
-      border-radius: 6px;
+      padding: 0.28rem 0.62rem;
+      border-radius: 999px;
       cursor: pointer;
       font-size: 0.78rem;
+      line-height: 1.2;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .user-profile-badge button:hover {
+      background: rgba(255,255,255,0.2);
+    }
+    .user-profile-badge button.btn-api-mini {
+      padding: 0.26rem 0.46rem;
+      font-size: 0.74rem;
+      opacity: 0.72;
+      border-color: rgba(255,255,255,0.2);
+      background: transparent;
+    }
+    .user-profile-badge button.btn-api-mini:hover {
+      opacity: 1;
+      background: rgba(255,255,255,0.16);
     }
 
     /* Tabs */
@@ -341,6 +362,43 @@
       padding: 2rem;
       box-shadow: 0 20px 40px rgba(0,0,0,0.3);
     }
+    .modal-box.report-modal-box {
+      padding: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: 90vh;
+    }
+    .modal-sticky-header {
+      flex-shrink: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.95rem 1.35rem;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-color);
+      z-index: 10;
+    }
+    .modal-sticky-header h2 {
+      margin: 0;
+      font-size: 1.08rem;
+      line-height: 1.35;
+      color: var(--primary-color);
+      word-break: keep-all;
+    }
+    .modal-scroll-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.15rem 1.35rem 1.5rem;
+      -webkit-overflow-scrolling: touch;
+    }
+    .btn-compact {
+      padding: 0.34rem 0.62rem;
+      font-size: 0.78rem;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
 
     .loading-spinner {
       display: inline-block;
@@ -376,8 +434,24 @@
       }
       .user-profile-badge {
         width: 100%;
-        justify-content: space-between;
+        justify-content: flex-end;
         box-sizing: border-box;
+        padding: 0.38rem 0.55rem;
+        gap: 0.4rem;
+      }
+      .user-profile-badge button {
+        font-size: 0.76rem;
+        padding: 0.28rem 0.58rem;
+      }
+      .tab-nav {
+        gap: 0.25rem;
+        margin-bottom: 1.2rem;
+      }
+      .tab-btn {
+        flex: 1;
+        text-align: center;
+        padding: 0.65rem 0.35rem;
+        font-size: 0.84rem;
       }
       .card {
         padding: 1.1rem 0.9rem;
@@ -398,24 +472,42 @@
       .archive-item-row {
         flex-direction: column;
         align-items: flex-start !important;
-        gap: 0.75rem !important;
+        gap: 0.65rem !important;
+        padding: 0.85rem 0.5rem !important;
       }
       .archive-item-actions {
         width: 100%;
         display: flex;
+        flex-wrap: wrap;
         justify-content: flex-end;
-        gap: 0.4rem;
+        gap: 0.35rem;
       }
       .master-export-box {
-        padding: 1.1rem 0.9rem;
+        padding: 1rem 0.85rem;
       }
       .download-btn-group button {
         width: 100% !important;
-        margin-bottom: 0.4rem;
+        margin-bottom: 0.35rem;
+      }
+      .modal-backdrop {
+        padding: 0.55rem;
       }
       .modal-box {
-        padding: 1.2rem;
-        max-height: 90vh;
+        padding: 1.1rem;
+        max-height: 92vh;
+      }
+      .modal-box.report-modal-box {
+        padding: 0;
+        max-height: 94vh;
+      }
+      .modal-sticky-header {
+        padding: 0.8rem 0.95rem;
+      }
+      .modal-sticky-header h2 {
+        font-size: 0.96rem;
+      }
+      .modal-scroll-content {
+        padding: 0.85rem 0.9rem 1.25rem;
       }
     }
   </style>
@@ -483,21 +575,16 @@
         </div>
       </div>
       <div class="user-profile-badge">
-        <span>🟢 로그인 중</span>
+        <button onclick="confirmSignOut()" title="로그인 중 · 클릭하여 로그아웃">🟢 로그아웃</button>
         <button onclick="openRunLogModal()" title="발굴·치환 실행 및 에러 진단 로그 보기">📋 로그</button>
-        <button onclick="configureGeminiApiKey()" title="비공개 Gemini API 키 등록/변경">🔑 API 키</button>
-        <button onclick="signOut()">로그아웃</button>
+        <button class="btn-api-mini" onclick="configureGeminiApiKey()" title="비공개 Gemini API 키 등록/변경">🔑</button>
       </div>
     </header>
 
-    <!-- 탭 구성 -->
+    <!-- 탭 구성 (2탭 단순화) -->
     <nav class="tab-nav">
       <button class="tab-btn active" onclick="switchTab('tab-discover')">🔍 1. 작품 발굴 및 선택</button>
-      <!-- [비활성화됨] 직접 작품 입력 탭
-      <button class="tab-btn" onclick="switchTab('tab-custom')">✍️ 2. 직접 작품 입력</button>
-      -->
-      <button class="tab-btn" onclick="switchTab('tab-all-archive')">📂 2. 전체 무협 아카이브 (<span id="tab-all-count">0</span>)</button>
-      <button class="tab-btn" onclick="switchTab('tab-adopted-archive')">⭐ 3. 채택된 에피소드 보관함 (<span id="tab-adopted-count">0</span>)</button>
+      <button class="tab-btn" onclick="switchTab('tab-all-archive')">📂 2. 무협 치환 아카이브 (<span id="tab-all-count">0</span>)</button>
     </nav>
 
     <!-- Tab 1: 작품 발굴 및 원스톱 무협 치환 -->
@@ -568,10 +655,9 @@
             <span id="latest-work-model" class="badge" style="background: #e0f2fe; color: #0369a1;">Gemini 3.5</span>
           </div>
           <p id="latest-work-summary" style="font-size: 0.93rem; color: var(--text-color); margin-bottom: 1rem;">-</p>
-          <div style="display: flex; gap: 0.6rem; justify-content: flex-end;">
+          <div style="display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;">
             <button class="btn btn-primary" id="btn-latest-view" onclick="viewLatestReport()">📖 리포트 전체 열람</button>
-            <button class="btn btn-adopt" id="btn-latest-adopt" onclick="adoptLatestReport()">⭐ 채택 보관함에 담기</button>
-            <button class="btn btn-secondary" onclick="switchTab('tab-all-archive')">📂 전체 아카이브에서 보기</button>
+            <button class="btn btn-secondary" onclick="switchTab('tab-all-archive')">📂 무협 치환 아카이브 보기</button>
           </div>
         </div>
       </div>
@@ -619,14 +705,45 @@
     </section>
     -->
 
-    <!-- Tab 3: 전체 무협 아카이브 (모든 변환작 누적 + 채택 버튼) -->
+    <!-- Tab 2: 무협 치환 아카이브 (전체 보관 + 선택 통합 내보내기 + 개별 다운로드/복사) -->
     <section id="tab-all-archive" class="tab-pane">
+      <div class="master-export-box" style="margin-bottom: 1.15rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
+          <div>
+            <h3 style="margin: 0; color: #1e3a8a; font-size: 1.02rem;">📦 선택 작품 통합 내보내기</h3>
+            <p style="margin: 0.2rem 0 0; font-size: 0.82rem; color: var(--text-muted);">
+              원하는 작품을 체크해 <strong>단 하나의 통합 자료집(.md/.txt)</strong>으로 묶어 다운로드하거나 구글 드라이브에 저장하세요.
+            </p>
+          </div>
+          <span class="badge" style="background: #dbeafe; color: #1e3a8a; font-size: 0.82rem; padding: 0.32rem 0.7rem; white-space: nowrap;">
+            선택됨: <strong id="adopted-selected-count">0</strong> / 총 <span id="adopted-total-count">0</span>개
+          </span>
+        </div>
+
+        <div style="display: flex; gap: 0.45rem; margin-bottom: 0.85rem; flex-wrap: wrap;">
+          <button class="btn btn-secondary btn-compact" onclick="toggleAdoptedSelectAll(true)">전체 선택</button>
+          <button class="btn btn-secondary btn-compact" onclick="toggleAdoptedSelectAll(false)">선택 해제</button>
+        </div>
+
+        <div class="download-btn-group" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+          <button id="btn-export-md" class="btn btn-primary" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedMasterBook('md')">
+            📥 선택 통합 다운로드 (.md)
+          </button>
+          <button id="btn-export-txt" class="btn btn-secondary" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedMasterBook('txt')">
+            📄 선택 통합 다운로드 (.txt)
+          </button>
+          <button id="btn-export-gdrive" class="btn btn-gdrive" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedToGoogleDrive()">
+            📁 구글 드라이브 바로 저장
+          </button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="archive-header-flex" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
           <div>
-            <h3 style="margin: 0;">📂 전체 무협 치환 누적 보관함</h3>
-            <p style="margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--text-muted);">
-              지금까지 변환된 모든 아이디어가 클라우드에 영구 저장됩니다. 마음에 드는 작품은 <strong>[⭐ 채택하기]</strong>를 눌러 채택 보관함으로 보내세요!
+            <h3 style="margin: 0;">📂 무협 치환 아카이브</h3>
+            <p style="margin: 0.2rem 0 0; font-size: 0.84rem; color: var(--text-muted);">
+              발굴·치환된 모든 작품이 클라우드에 자동 영구 보관됩니다. 목록에서 바로 열람·다운로드·복사할 수 있습니다.
             </p>
           </div>
           <input type="text" id="all-archive-search" class="form-control" style="max-width: 260px;" placeholder="작품명/키워드 검색..." oninput="renderAllArchiveList()" />
@@ -634,13 +751,13 @@
 
         <!-- 📊 아카이브 매체·장르·국가 분포 통계 (접이식) -->
         <details id="archive-stats-details" style="margin-bottom: 1rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
-          <summary style="cursor: pointer; font-weight: 700; font-size: 0.9rem; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; list-style: none;">
-            <span>📊 매체·장르·국가 분포 통계 (<span id="archive-stats-total">0</span>작품) — 클릭해서 펼치기</span>
-            <span style="font-size: 0.78rem; font-weight: 500; color: #64748b;">편향 점검용 · API 소모 0</span>
+          <summary style="cursor: pointer; font-weight: 700; font-size: 0.88rem; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; list-style: none;">
+            <span>📊 매체·장르·국가 분포 통계 (<span id="archive-stats-total">0</span>작품)</span>
+            <span style="font-size: 0.76rem; font-weight: 500; color: #64748b; white-space: nowrap;">펼치기 ▾</span>
           </summary>
           <div style="margin-top: 0.85rem;">
             <div style="display: flex; justify-content: flex-end; margin-bottom: 0.6rem;">
-              <button class="btn btn-secondary" style="padding: 0.35rem 0.7rem; font-size: 0.8rem;" onclick="copyArchiveStatsSummary()">📋 분포 요약 복사</button>
+              <button class="btn btn-secondary btn-compact" onclick="copyArchiveStatsSummary()">📋 분포 요약 복사</button>
             </div>
             <div id="archive-stats-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.85rem;"></div>
           </div>
@@ -651,73 +768,23 @@
         </div>
       </div>
     </section>
-
-    <!-- Tab 4: ⭐ 채택된 에피소드 보관함 (선택 일괄 다운로드 & 구글 드라이브 통합 저장) -->
-    <section id="tab-adopted-archive" class="tab-pane">
-      <div class="master-export-box">
-        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.8rem;">
-          <div>
-            <h3 style="margin: 0; color: #1e3a8a;">⭐ 채택된 에피소드 자료집 (단일 파일 누적 통합 저장)</h3>
-            <p style="margin: 0.2rem 0 0; font-size: 0.88rem; color: var(--text-muted);">
-              선택한 작품들이 <strong>단 하나의 종합 문서 파일(통합 목차 + 에피소드 서사 요약 + 무협 치환 아이디어)</strong>로 깔끔하게 묶여서 저장됩니다.
-            </p>
-          </div>
-          <div>
-            <span class="badge" style="background: #fef3c7; color: #92400e; font-size: 0.9rem; padding: 0.4rem 0.8rem;">
-              선택됨: <strong id="adopted-selected-count">0</strong> / 총 <span id="adopted-total-count">0</span>개
-            </span>
-          </div>
-        </div>
-
-        <div style="display: flex; gap: 0.5rem; margin-bottom: 1.2rem;">
-          <button class="btn btn-secondary" onclick="toggleAdoptedSelectAll(true)">전체 선택</button>
-          <button class="btn btn-secondary" onclick="toggleAdoptedSelectAll(false)">선택 해제</button>
-        </div>
-
-        <div class="download-btn-group" style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
-          <button id="btn-export-md" class="btn btn-primary" onclick="exportAdoptedMasterBook('md')">
-            📥 선택 작품 1개 파일로 통합 다운로드 (.md)
-          </button>
-          <button id="btn-export-txt" class="btn btn-secondary" onclick="exportAdoptedMasterBook('txt')">
-            📄 선택 작품 1개 파일로 통합 다운로드 (.txt)
-          </button>
-          <button id="btn-export-gdrive" class="btn btn-gdrive" onclick="exportAdoptedToGoogleDrive()">
-            📁 선택 작품 구글 드라이브에 바로 저장
-          </button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h4 style="margin: 0 0 1rem;">⭐ 내가 채택한 작품 목록</h4>
-        <div id="adopted-archive-list">
-          <p style="color: var(--text-muted); text-align: center; padding: 2rem;">아직 채택된 작품이 없습니다. 3번 탭에서 마음에 드는 작품의 [⭐ 채택하기]를 눌러보세요!</p>
-        </div>
-      </div>
-    </section>
   </div>
 </div>
 
-<!-- Modal Viewer -->
-<div id="result-modal" class="modal-backdrop">
-  <div class="modal-box">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
-      <div>
-        <h2 id="modal-title" style="margin: 0; color: var(--primary-color);">정통무협 에피소드 리포트</h2>
-        <p id="modal-subtitle" style="margin: 0.3rem 0 0; font-size: 0.88rem; color: var(--text-muted);"></p>
+<!-- Modal Viewer (상단 닫기 고정 + 본문 바로 표시) -->
+<div id="result-modal" class="modal-backdrop" onclick="if (event.target === this) closeModal()">
+  <div class="modal-box report-modal-box">
+    <div class="modal-sticky-header">
+      <div style="min-width: 0; flex: 1;">
+        <h2 id="modal-title">정통무협 에피소드 리포트</h2>
+        <p id="modal-subtitle" style="margin: 0.15rem 0 0; font-size: 0.78rem; color: var(--text-muted);"></p>
       </div>
-      <button class="btn btn-secondary" onclick="closeModal()">닫기 ✕</button>
+      <button class="btn btn-secondary btn-compact" onclick="closeModal()">닫기 ✕</button>
     </div>
 
-    <!-- Action Buttons -->
-    <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
-      <button id="modal-adopt-btn" class="btn btn-adopt" onclick="toggleModalAdopt()">⭐ 이 작품 채택하기</button>
-      <button class="btn btn-secondary" onclick="downloadCurrentMD()">📥 단독 MD 다운로드</button>
-      <button class="btn btn-secondary" onclick="downloadCurrentTXT()">📄 단독 TXT 다운로드</button>
-      <button class="btn btn-secondary" onclick="copyCurrentToClipboard()">📋 클립보드 복사</button>
+    <div class="modal-scroll-content">
+      <div id="modal-body" style="white-space: pre-wrap; font-family: inherit; font-size: 0.94rem; line-height: 1.7; background: #fafafa; padding: 1.15rem; border-radius: 8px; border: 1px solid #e5e7eb;"></div>
     </div>
-
-    <!-- Content Body -->
-    <div id="modal-body" style="white-space: pre-wrap; font-family: inherit; font-size: 0.95rem; line-height: 1.7; background: #fafafa; padding: 1.5rem; border-radius: 8px; border: 1px solid #e5e7eb;"></div>
   </div>
 </div>
 
@@ -826,6 +893,12 @@
     auth.signOut();
   }
 
+  function confirmSignOut() {
+    if (confirm('로그아웃하시겠습니까?')) {
+      signOut();
+    }
+  }
+
   // ========== 2. 상태 관리 ==========
   let currentWorks = [];
   let selectedIndices = new Set();
@@ -844,7 +917,6 @@
     if (targetPane) targetPane.classList.add('active');
 
     if (tabId === 'tab-all-archive') renderAllArchiveList();
-    if (tabId === 'tab-adopted-archive') renderAdoptedArchiveList();
   }
 
   // 클라우드 DB 연동 및 로컬 ↔ 클라우드 양방향 자동 동기화
@@ -853,10 +925,13 @@
       const data = snapshot.val();
       if (data) {
         archiveReports = Object.values(data).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        localStorage.setItem('wuxia_archive', JSON.stringify(archiveReports));
+        try {
+          localStorage.setItem('wuxia_archive', JSON.stringify(archiveReports));
+        } catch (e) {
+          console.warn('로컬 아카이브 캐시 용량 초과(클라우드 정상 유지):', e);
+        }
         updateTabBadges();
         renderAllArchiveList();
-        renderAdoptedArchiveList();
       } else {
         // 클라우드 DB에 아직 데이터가 없는데 로컬에 기존 작품(PC)이 있다면 클라우드로 즉시 자동 업로드!
         syncLocalToCloud();
@@ -904,9 +979,8 @@
   }
 
   function updateTabBadges() {
-    document.getElementById('tab-all-count').innerText = archiveReports.length;
-    const adoptedCount = archiveReports.filter(r => r.isAdopted).length;
-    document.getElementById('tab-adopted-count').innerText = adoptedCount;
+    const allCountEl = document.getElementById('tab-all-count');
+    if (allCountEl) allCountEl.innerText = archiveReports.length;
   }
 
   // ========== 3. 브라우저 직접 호출 엔진 (비공개 Firebase 보안 금고 연동 - 서버리스 한도 완전 독립) ==========
@@ -3173,7 +3247,15 @@ ${work.summary || ""}
     updateTabBadges();
     renderArchiveStats();
 
-    const query = (document.getElementById('all-archive-search').value || "").toLowerCase();
+    // 선택 카운트 갱신 (삭제된 항목 정리)
+    const validIds = new Set(archiveReports.map(r => r.id));
+    adoptedSelectedIds = new Set([...adoptedSelectedIds].filter(id => validIds.has(id)));
+    const totalEl = document.getElementById('adopted-total-count');
+    const selEl = document.getElementById('adopted-selected-count');
+    if (totalEl) totalEl.innerText = archiveReports.length;
+    if (selEl) selEl.innerText = adoptedSelectedIds.size;
+
+    const query = (document.getElementById('all-archive-search')?.value || "").toLowerCase();
     const filtered = archiveReports.filter(r => r.title.toLowerCase().includes(query) || (r.markdown && r.markdown.toLowerCase().includes(query)));
 
     if (filtered.length === 0) {
@@ -3181,82 +3263,45 @@ ${work.summary || ""}
       return;
     }
 
-    container.innerHTML = filtered.map(r => `
-      <div class="archive-item-row" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid var(--border-color);">
-        <div style="flex: 1;">
-          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <h4 style="margin: 0; font-size: 1.05rem;">📜 ${r.title}</h4>
-            ${r.isAdopted ? '<span class="badge" style="background: #fef3c7; color: #92400e;">⭐ 채택됨</span>' : ''}
-          </div>
-          <span style="font-size: 0.8rem; color: var(--text-muted);">${r.date}</span>
-        </div>
-        <div class="archive-item-actions" style="display: flex; gap: 0.5rem; align-items: center;">
-          <button class="btn ${r.isAdopted ? 'btn-adopted' : 'btn-adopt'}" onclick="toggleAdopt('${r.id}')">
-            ${r.isAdopted ? '★ 채택 취소' : '⭐ 채택하기'}
-          </button>
-          <button class="btn btn-secondary" onclick="viewArchiveReport('${r.id}')">열람</button>
-          <button class="btn btn-secondary" style="color: #dc2626;" onclick="deleteArchiveReport('${r.id}')">삭제</button>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  function toggleAdopt(id) {
-    const report = archiveReports.find(r => r.id === id);
-    if (report) {
-      report.isAdopted = !report.isAdopted;
-      localStorage.setItem('wuxia_archive', JSON.stringify(archiveReports));
-      saveReportToFirebase(report);
-      updateTabBadges();
-      renderAllArchiveList();
-      renderAdoptedArchiveList();
-    }
-  }
-
-  // ========== 6. 탭 4: 채택된 에피소드 보관함 (선택 & 1개 파일 통합 다운로드) ==========
-  function renderAdoptedArchiveList() {
-    const container = document.getElementById('adopted-archive-list');
-    const adoptedReports = archiveReports.filter(r => r.isAdopted);
-
-    document.getElementById('adopted-total-count').innerText = adoptedReports.length;
-    document.getElementById('adopted-selected-count').innerText = adoptedSelectedIds.size;
-
-    if (adoptedReports.length === 0) {
-      container.innerHTML = `<p style="color: var(--text-muted); text-align: center; padding: 2rem;">아직 채택된 작품이 없습니다. 3번 탭에서 마음에 드는 작품의 <strong>[⭐ 채택하기]</strong>를 눌러보세요!</p>`;
-      return;
-    }
-
-    container.innerHTML = adoptedReports.map(r => {
+    container.innerHTML = filtered.map(r => {
       const isSelected = adoptedSelectedIds.has(r.id);
       return `
-        <div class="card ${isSelected ? 'selected' : ''}" style="margin-bottom: 0.8rem; padding: 1rem 1.25rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div style="display: flex; gap: 0.8rem; align-items: center; flex: 1;">
-              <input type="checkbox" id="chk-adopted-${r.id}" style="width: 19px; height: 19px; cursor: pointer;" 
-                     ${isSelected ? 'checked' : ''} onchange="toggleAdoptedItemSelection('${r.id}')" />
-              <div>
-                <h4 style="margin: 0; font-size: 1.05rem; color: #1e3a8a;">⭐ ${r.title}</h4>
-                <span style="font-size: 0.8rem; color: var(--text-muted);">채택일시: ${r.date}</span>
-              </div>
+        <div class="archive-item-row" style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.9rem 0.6rem; border-bottom: 1px solid var(--border-color); background: ${isSelected ? '#eff6ff' : 'transparent'}; border-radius: 6px;">
+          <div style="display: flex; align-items: flex-start; gap: 0.65rem; flex: 1; min-width: 0;">
+            <input type="checkbox" style="width: 18px; height: 18px; margin-top: 0.2rem; cursor: pointer; flex-shrink: 0;"
+                   ${isSelected ? 'checked' : ''} onchange="toggleAdoptedItemSelection('${r.id}')" />
+            <div style="min-width: 0; flex: 1;">
+              <h4 style="margin: 0; font-size: 0.98rem; line-height: 1.35; word-break: keep-all; cursor: pointer; color: #0f172a;" onclick="viewArchiveReport('${r.id}')">📜 ${escapeHtmlText(r.title)}</h4>
+              <span style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtmlText(r.date || '')}</span>
             </div>
-            <div style="display: flex; gap: 0.4rem;">
-              <button class="btn btn-secondary" onclick="viewArchiveReport('${r.id}')">내용 열람</button>
-              <button class="btn btn-adopt" onclick="toggleAdopt('${r.id}')">채택 취소</button>
-            </div>
+          </div>
+          <div class="archive-item-actions" style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
+            <button class="btn btn-primary btn-compact" onclick="viewArchiveReport('${r.id}')">열람</button>
+            <button class="btn btn-secondary btn-compact" onclick="downloadReportById('${r.id}', 'md')" title="단독 MD 다운로드">MD</button>
+            <button class="btn btn-secondary btn-compact" onclick="downloadReportById('${r.id}', 'txt')" title="단독 TXT 다운로드">TXT</button>
+            <button class="btn btn-secondary btn-compact" onclick="copyReportById('${r.id}')" title="클립보드 복사">복사</button>
+            <button class="btn btn-secondary btn-compact" style="color: #dc2626;" onclick="deleteArchiveReport('${r.id}')">삭제</button>
           </div>
         </div>
       `;
     }).join('');
   }
 
+  function renderAdoptedArchiveList() {
+    renderAllArchiveList();
+  }
+
   function toggleAdoptedSelectAll(selectAll) {
-    const adoptedReports = archiveReports.filter(r => r.isAdopted);
     if (selectAll) {
-      adoptedSelectedIds = new Set(adoptedReports.map(r => r.id));
+      const query = (document.getElementById('all-archive-search')?.value || "").toLowerCase();
+      const targetList = query
+        ? archiveReports.filter(r => r.title.toLowerCase().includes(query) || (r.markdown && r.markdown.toLowerCase().includes(query)))
+        : archiveReports;
+      adoptedSelectedIds = new Set(targetList.map(r => r.id));
     } else {
       adoptedSelectedIds.clear();
     }
-    renderAdoptedArchiveList();
+    renderAllArchiveList();
   }
 
   function toggleAdoptedItemSelection(id) {
@@ -3265,15 +3310,15 @@ ${work.summary || ""}
     } else {
       adoptedSelectedIds.add(id);
     }
-    renderAdoptedArchiveList();
+    renderAllArchiveList();
   }
 
-  // [사용자 요청 핵심]: 선택된 작품들을 "단 1개의 통합 누적 문서 파일"로 생성
+  // 선택된 작품들을 "단 1개의 통합 누적 문서 파일"로 생성 (채택 여부와 무관하게 전체 아카이브에서 선택)
   function generateSelectedAdoptedMasterBook() {
-    const selectedReports = archiveReports.filter(r => r.isAdopted && adoptedSelectedIds.has(r.id));
+    const selectedReports = archiveReports.filter(r => adoptedSelectedIds.has(r.id));
     if (selectedReports.length === 0) return null;
 
-    let master = `# ⚔️ [정통무협 웹소설 에피소드 최종 채택 자료집]\n`;
+    let master = `# ⚔️ [정통무협 웹소설 에피소드 아카이브 자료집]\n`;
     master += `- **최종 발행일시**: ${formatAppDate()}\n`;
     master += `- **선택 수록 작품 수**: 총 ${selectedReports.length}개 작품\n`;
     master += `- **소유자**: ${currentUser ? currentUser.email : 'mirage13hy@gmail.com'}\n`;
@@ -3281,7 +3326,7 @@ ${work.summary || ""}
 
     master += `## 📑 수록 작품 목차\n`;
     selectedReports.forEach((r, idx) => {
-      master += `${idx + 1}. **${r.title}** (채택일: ${r.date})\n`;
+      master += `${idx + 1}. **${r.title}** (${r.date})\n`;
     });
     master += `\n====================================================================\n\n`;
 
@@ -3299,12 +3344,12 @@ ${work.summary || ""}
   function exportAdoptedMasterBook(format) {
     const content = generateSelectedAdoptedMasterBook();
     if (!content) {
-      alert("선택된 채택 작품이 없습니다. 체크박스로 저장할 작품들을 선택해주세요!");
+      alert("선택된 작품이 없습니다. 체크박스로 저장할 작품들을 선택해주세요!");
       return;
     }
 
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const filename = `스토리헌터_정통무협_채택자료집_${today}.${format}`;
+    const filename = `스토리헌터_정통무협_아카이브_${today}.${format}`;
     const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
 
     const blob = new Blob([content], { type: mime });
@@ -3319,21 +3364,60 @@ ${work.summary || ""}
   function exportAdoptedToGoogleDrive() {
     const content = generateSelectedAdoptedMasterBook();
     if (!content) {
-      alert("선택된 채택 작품이 없습니다. 체크박스로 저장할 작품들을 선택해주세요!");
+      alert("선택된 작품이 없습니다. 체크박스로 저장할 작품들을 선택해주세요!");
       return;
     }
 
-    // PC로 먼저 다운로드하고 구글 드라이브 새 창 연결
+    // PC/기기로 먼저 다운로드하고 구글 드라이브 새 창 연결
     exportAdoptedMasterBook('md');
 
-    const filename = `스토리헌터_정통무협_채택자료집_${new Date().toISOString().slice(0, 10)}.md`;
+    const filename = `스토리헌터_정통무협_아카이브_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.md`;
     const driveUrl = "https://drive.google.com/drive/u/0/my-drive";
-    if (confirm(`선택한 작품들이 단 1개의 통합 문서 파일(${filename})로 PC에 먼저 다운로드되었습니다!\n\n구글 드라이브(drive.google.com)를 새 창으로 열어 원하는 폴더에 바로 저장하시겠습니까?`)) {
+    if (confirm(`선택한 작품들이 단 1개의 통합 문서 파일(${filename})로 먼저 다운로드되었습니다!\n\n구글 드라이브(drive.google.com)를 새 창으로 열어 바로 저장하시겠습니까?`)) {
       window.open(driveUrl, '_blank');
     }
   }
 
-  // ========== 7. Modal & 기타 기능 ==========
+  function downloadReportById(id, format = 'md') {
+    const report = archiveReports.find(r => r.id === id);
+    if (!report) return;
+    const safeName = (report.title || 'report').replace(/[\/\\:*?"<>|]/g, '');
+    const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+    const blob = new Blob([report.markdown || ''], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}_무협에피소드.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function copyReportById(id) {
+    const report = archiveReports.find(r => r.id === id);
+    if (!report) return;
+    navigator.clipboard.writeText(report.markdown || '').then(() => {
+      alert(`✅ "${report.title}" 내용이 클립보드에 복사되었습니다.`);
+    }).catch(() => {
+      alert('클립보드 복사에 실패했습니다.');
+    });
+  }
+
+  // ========== 7. Modal & 뒤로가기 방어 ==========
+  let modalHistoryPushed = false;
+
+  window.addEventListener('popstate', () => {
+    const resultModal = document.getElementById('result-modal');
+    if (resultModal && resultModal.classList.contains('active')) {
+      modalHistoryPushed = false;
+      resultModal.classList.remove('active');
+      return;
+    }
+    const logModal = document.getElementById('run-log-modal');
+    if (logModal && logModal.classList.contains('active')) {
+      logModal.classList.remove('active');
+    }
+  });
+
   function viewArchiveReport(id) {
     const report = archiveReports.find(r => r.id === id);
     if (report) {
@@ -3346,52 +3430,41 @@ ${work.summary || ""}
     activeTitle = title;
     activeMarkdown = markdown;
 
-    const report = archiveReports.find(r => r.id === id);
-    const isAdopted = report ? report.isAdopted : false;
-
-    const adoptBtn = document.getElementById('modal-adopt-btn');
-    if (isAdopted) {
-      adoptBtn.className = 'btn btn-adopted';
-      adoptBtn.innerText = '★ 채택됨 (취소)';
-    } else {
-      adoptBtn.className = 'btn btn-adopt';
-      adoptBtn.innerText = '⭐ 이 작품 채택하기';
-    }
-
-    document.getElementById('modal-title').innerText = `[정통무협 리포트] ${title}`;
-    document.getElementById('modal-subtitle').innerText = `선협 판타지 요소 배제 | 정통무협 에피소드 실전 치환`;
+    document.getElementById('modal-title').innerText = title;
+    document.getElementById('modal-subtitle').innerText = `정통무협 에피소드 리포트`;
     document.getElementById('modal-body').innerText = markdown;
-    document.getElementById('result-modal').classList.add('active');
-  }
 
-  function toggleModalAdopt() {
-    if (activeModalReportId) {
-      toggleAdopt(activeModalReportId);
-      const report = archiveReports.find(r => r.id === activeModalReportId);
-      const adoptBtn = document.getElementById('modal-adopt-btn');
-      if (report && report.isAdopted) {
-        adoptBtn.className = 'btn btn-adopted';
-        adoptBtn.innerText = '★ 채택됨 (취소)';
-      } else {
-        adoptBtn.className = 'btn btn-adopt';
-        adoptBtn.innerText = '⭐ 이 작품 채택하기';
-      }
+    const modalEl = document.getElementById('result-modal');
+    const scrollEl = modalEl.querySelector('.modal-scroll-content');
+    if (scrollEl) scrollEl.scrollTop = 0;
+
+    if (!modalEl.classList.contains('active')) {
+      modalEl.classList.add('active');
+      try {
+        history.pushState({ storyHunterModal: true }, '');
+        modalHistoryPushed = true;
+      } catch (e) {}
     }
   }
 
   function closeModal() {
-    document.getElementById('result-modal').classList.remove('active');
+    const modalEl = document.getElementById('result-modal');
+    if (!modalEl || !modalEl.classList.contains('active')) return;
+    modalEl.classList.remove('active');
+    if (modalHistoryPushed) {
+      modalHistoryPushed = false;
+      try { history.back(); } catch (e) {}
+    }
   }
 
   function deleteArchiveReport(id) {
     if (!confirm("정말 이 리포트를 삭제하시겠습니까? (클라우드 DB에서도 삭제됩니다)")) return;
     archiveReports = archiveReports.filter(r => r.id !== id);
     adoptedSelectedIds.delete(id);
-    localStorage.setItem('wuxia_archive', JSON.stringify(archiveReports));
+    try { localStorage.setItem('wuxia_archive', JSON.stringify(archiveReports)); } catch (e) {}
     db.ref('story_hunter/archive/' + id).remove();
     updateTabBadges();
     renderAllArchiveList();
-    renderAdoptedArchiveList();
   }
 
   function downloadCurrentMD() {
