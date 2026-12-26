@@ -605,7 +605,7 @@
     <!-- 탭 구성 (2탭 단순화) -->
     <nav class="tab-nav">
       <button class="tab-btn active" onclick="switchTab('tab-discover')">🔍 1. 작품 발굴 및 선택</button>
-      <button class="tab-btn" onclick="switchTab('tab-all-archive')">📂 2. 무협 치환 아카이브 (<span id="tab-all-count">0</span>)</button>
+      <button class="tab-btn" onclick="switchTab('tab-all-archive')">📂 2. 무협 치환 아카이브 (<span id="tab-all-count">0</span>)<span id="tab-new-badge" style="display:none; margin-left:0.28rem; padding:0.06rem 0.36rem; border-radius:999px; background:#ef4444; color:#fff; font-size:0.72rem; font-weight:700; vertical-align:middle;"></span></button>
     </nav>
 
     <!-- Tab 1: 작품 발굴 및 무협 치환 -->
@@ -881,6 +881,7 @@
     document.getElementById('main-app').style.display = 'block';
 
     loadArchiveFromFirebase();
+    loadLastSeenArchiveTs();
     preloadGeminiApiKey();
     loadPendingCandidate();
   });
@@ -911,6 +912,69 @@
   let activeMarkdown = "";
   let activeTitle = "";
 
+  const LAST_SEEN_ARCHIVE_KEY = 'story_hunter_last_seen_archive_ts';
+  let lastSeenArchiveTs = Number(localStorage.getItem(LAST_SEEN_ARCHIVE_KEY) || 0);
+  let sessionBaselineSeenTs = lastSeenArchiveTs; // 이번 접속에서 NEW(N) 배지 표시 기준
+  let lastSeenLoaded = false;
+
+  function loadLastSeenArchiveTs() {
+    try {
+      if (typeof db !== 'undefined' && db && currentUser) {
+        db.ref('story_hunter_private/last_seen_archive_ts').once('value').then(snap => {
+          const cloudTs = Number(snap.val() || 0);
+          if (cloudTs > lastSeenArchiveTs) {
+            lastSeenArchiveTs = cloudTs;
+            sessionBaselineSeenTs = cloudTs;
+            try { localStorage.setItem(LAST_SEEN_ARCHIVE_KEY, String(cloudTs)); } catch (e) {}
+          }
+          lastSeenLoaded = true;
+          initBaselineIfFirstVisit();
+          updateTabBadges();
+          renderAllArchiveList();
+        }).catch(() => {
+          lastSeenLoaded = true;
+          initBaselineIfFirstVisit();
+          updateTabBadges();
+        });
+      }
+    } catch (e) {}
+  }
+
+  function initBaselineIfFirstVisit() {
+    if (!lastSeenArchiveTs && archiveReports.length > 0) {
+      const latestTs = Math.max(...archiveReports.map(r => Number(r.timestamp || 0)));
+      if (latestTs > 0) {
+        lastSeenArchiveTs = latestTs;
+        sessionBaselineSeenTs = latestTs;
+        saveLastSeenArchiveTs(latestTs);
+      }
+    }
+  }
+
+  function saveLastSeenArchiveTs(ts) {
+    if (!ts) return;
+    lastSeenArchiveTs = ts;
+    try { localStorage.setItem(LAST_SEEN_ARCHIVE_KEY, String(ts)); } catch (e) {}
+    try {
+      if (typeof db !== 'undefined' && db && currentUser) {
+        db.ref('story_hunter_private/last_seen_archive_ts').set(ts).catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  function markArchiveSeenNow() {
+    if (!archiveReports.length) return;
+    const latestTs = Math.max(...archiveReports.map(r => Number(r.timestamp || 0)));
+    if (latestTs > lastSeenArchiveTs) {
+      saveLastSeenArchiveTs(latestTs);
+    }
+  }
+
+  function getNewArchiveCount() {
+    if (!sessionBaselineSeenTs) return 0;
+    return archiveReports.filter(r => Number(r.timestamp || 0) > sessionBaselineSeenTs).length;
+  }
+
   function switchTab(tabId) {
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
     document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
@@ -919,7 +983,11 @@
     const targetPane = document.getElementById(tabId);
     if (targetPane) targetPane.classList.add('active');
 
-    if (tabId === 'tab-all-archive') renderAllArchiveList();
+    if (tabId === 'tab-all-archive') {
+      renderAllArchiveList();
+      // 2번 탭 진입 시 이번 접속의 N 배지는 유지하되, 다음 접속을 위해 최신 확인 시각 갱신
+      markArchiveSeenNow();
+    }
   }
 
   // 클라우드 DB 연동 및 로컬 ↔ 클라우드 양방향 자동 동기화
@@ -933,6 +1001,7 @@
         } catch (e) {
           console.warn('로컬 아카이브 캐시 용량 초과(클라우드 정상 유지):', e);
         }
+        initBaselineIfFirstVisit();
         updateTabBadges();
         renderAllArchiveList();
       } else {
@@ -984,6 +1053,16 @@
   function updateTabBadges() {
     const allCountEl = document.getElementById('tab-all-count');
     if (allCountEl) allCountEl.innerText = archiveReports.length;
+    const newBadgeEl = document.getElementById('tab-new-badge');
+    if (newBadgeEl) {
+      const newCnt = getNewArchiveCount();
+      if (newCnt > 0) {
+        newBadgeEl.innerText = `+${newCnt}`;
+        newBadgeEl.style.display = 'inline-block';
+      } else {
+        newBadgeEl.style.display = 'none';
+      }
+    }
   }
 
   // ========== 3. 브라우저 직접 호출 엔진 (비공개 Firebase 보안 금고 연동 - 서버리스 한도 완전 독립) ==========
@@ -3267,13 +3346,17 @@ ${work.summary || ""}
 
     container.innerHTML = filtered.map(r => {
       const isSelected = adoptedSelectedIds.has(r.id);
+      const isNew = sessionBaselineSeenTs > 0 && Number(r.timestamp || 0) > sessionBaselineSeenTs;
+      const newTag = isNew
+        ? `<span style="display:inline-block; margin-right:0.32rem; padding:0.04rem 0.34rem; border-radius:4px; background:#ef4444; color:#fff; font-size:0.7rem; font-weight:700; vertical-align:middle;">N</span>`
+        : '';
       return `
         <div class="archive-item-row" style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.9rem 0.6rem; border-bottom: 1px solid var(--border-color); background: ${isSelected ? '#eff6ff' : 'transparent'}; border-radius: 6px;">
           <div style="display: flex; align-items: flex-start; gap: 0.65rem; flex: 1; min-width: 0;">
             <input type="checkbox" style="width: 18px; height: 18px; margin-top: 0.2rem; cursor: pointer; flex-shrink: 0;"
                    ${isSelected ? 'checked' : ''} onchange="toggleAdoptedItemSelection('${r.id}')" />
             <div style="min-width: 0; flex: 1;">
-              <h4 style="margin: 0; font-size: 0.98rem; line-height: 1.35; word-break: keep-all; cursor: pointer; color: #0f172a;" onclick="viewArchiveReport('${r.id}')">📜 ${escapeHtmlText(r.title)}</h4>
+              <h4 style="margin: 0; font-size: 0.98rem; line-height: 1.35; word-break: keep-all; cursor: pointer; color: #0f172a;" onclick="viewArchiveReport('${r.id}')">${newTag}📜 ${escapeHtmlText(r.title)}</h4>
               <span style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtmlText(r.date || '')}</span>
             </div>
           </div>
