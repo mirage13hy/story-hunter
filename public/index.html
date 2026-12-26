@@ -98,37 +98,40 @@
     .app-container {
       max-width: 1100px;
       margin: 0 auto;
-      padding: 2rem 1.5rem 5rem;
+      padding: 1.05rem 1.25rem 4rem;
     }
 
     /* Header */
     .hero-banner {
       background: linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%);
       color: white;
-      padding: 2.2rem 2rem;
-      border-radius: 14px;
-      margin-bottom: 1.5rem;
-      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.2);
+      padding: 1rem 1.25rem;
+      border-radius: 12px;
+      margin-bottom: 0.7rem;
+      box-shadow: 0 6px 18px -5px rgba(15, 23, 42, 0.2);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 0.75rem;
     }
     .hero-banner h1 {
-      font-size: 1.85rem;
+      font-size: 1.32rem;
       font-weight: 800;
-      margin: 0 0 0.25rem;
+      margin: 0 0 0.12rem;
       letter-spacing: -0.02em;
+      line-height: 1.2;
     }
     .hero-banner p {
-      font-size: 0.98rem;
+      font-size: 0.8rem;
       color: #cbd5e1;
       margin: 0;
+      line-height: 1.3;
     }
     .brand-home-link {
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 0.9rem;
+      gap: 0.65rem;
       user-select: none;
       transition: opacity 0.15s ease;
     }
@@ -179,9 +182,9 @@
     /* Tabs */
     .tab-nav {
       display: flex;
-      gap: 0.5rem;
+      gap: 0.4rem;
       border-bottom: 2px solid var(--border-color);
-      margin-bottom: 1.8rem;
+      margin-bottom: 0.85rem;
       overflow-x: auto;
       white-space: nowrap;
       -webkit-overflow-scrolling: touch;
@@ -191,10 +194,10 @@
       display: none;
     }
     .tab-btn {
-      padding: 0.75rem 1.2rem;
+      padding: 0.55rem 1rem;
       background: none;
       border: none;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 600;
       color: var(--text-muted);
       cursor: pointer;
@@ -416,54 +419,55 @@
     /* ========== 모바일 완벽 반응형 미디어 쿼리 (스마트폰 최적화) ========== */
     @media (max-width: 680px) {
       .app-container {
-        padding: 1rem 0.75rem 4rem;
+        padding: 0.55rem 0.65rem 3rem;
       }
       .hero-banner {
         flex-direction: column;
         align-items: flex-start;
-        padding: 1.4rem 1.1rem;
-        gap: 1rem;
+        padding: 0.75rem 0.85rem;
+        gap: 0.55rem;
+        margin-bottom: 0.5rem;
       }
       .hero-banner h1 {
-        font-size: 1.4rem;
+        font-size: 1.15rem;
         word-break: keep-all;
       }
       .hero-banner p {
-        font-size: 0.88rem;
+        font-size: 0.74rem;
         word-break: keep-all;
       }
       .user-profile-badge {
         width: 100%;
         justify-content: flex-end;
         box-sizing: border-box;
-        padding: 0.38rem 0.55rem;
-        gap: 0.4rem;
+        padding: 0.28rem 0.45rem;
+        gap: 0.35rem;
       }
       .user-profile-badge button {
-        font-size: 0.76rem;
-        padding: 0.28rem 0.58rem;
+        font-size: 0.74rem;
+        padding: 0.24rem 0.52rem;
       }
       .tab-nav {
-        gap: 0.25rem;
-        margin-bottom: 1.2rem;
+        gap: 0.2rem;
+        margin-bottom: 0.65rem;
       }
       .tab-btn {
         flex: 1;
         text-align: center;
-        padding: 0.65rem 0.35rem;
-        font-size: 0.84rem;
+        padding: 0.52rem 0.3rem;
+        font-size: 0.82rem;
       }
       .card {
-        padding: 1.1rem 0.9rem;
+        padding: 0.85rem 0.75rem;
       }
       .responsive-discover-grid {
         grid-template-columns: 1fr !important;
-        gap: 0.8rem !important;
+        gap: 0.55rem !important;
       }
       .archive-header-flex {
         flex-direction: column;
-        align-items: flex-start !important;
-        gap: 0.8rem !important;
+        align-items: stretch !important;
+        gap: 0.45rem !important;
       }
       .archive-header-flex input {
         max-width: 100% !important;
@@ -472,8 +476,8 @@
       .archive-item-row {
         flex-direction: column;
         align-items: flex-start !important;
-        gap: 0.65rem !important;
-        padding: 0.85rem 0.5rem !important;
+        gap: 0.55rem !important;
+        padding: 0.75rem 0.4rem !important;
       }
       .archive-item-actions {
         width: 100%;
@@ -483,11 +487,11 @@
         gap: 0.35rem;
       }
       .master-export-box {
-        padding: 1rem 0.85rem;
+        padding: 0.65rem 0.75rem;
       }
       .download-btn-group button {
-        width: 100% !important;
-        margin-bottom: 0.35rem;
+        font-size: 0.76rem !important;
+        padding: 0.42rem 0.3rem !important;
       }
       .modal-backdrop {
         padding: 0.55rem;
@@ -563,7 +567,7 @@
     <!-- Hero Banner -->
     <header class="hero-banner">
       <div class="brand-home-link" onclick="window.location.reload()" title="스토리 헌터 홈 / 새로고침">
-        <svg viewBox="0 0 64 64" width="44" height="44" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.35));">
+        <svg viewBox="0 0 64 64" width="34" height="34" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">
           <rect width="64" height="64" rx="14" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
           <circle cx="32" cy="32" r="18" fill="none" stroke="#fbbf24" stroke-width="3"/>
           <path d="M32 8v10M32 46v10M8 32h10M46 32h10" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>
@@ -587,23 +591,18 @@
       <button class="tab-btn" onclick="switchTab('tab-all-archive')">📂 2. 무협 치환 아카이브 (<span id="tab-all-count">0</span>)</button>
     </nav>
 
-    <!-- Tab 1: 작품 발굴 및 원스톱 무협 치환 -->
+    <!-- Tab 1: 작품 발굴 및 무협 치환 -->
     <section id="tab-discover" class="tab-pane active">
-      <div class="card" style="background: linear-gradient(to right, #f8fafc, #eff6ff); border: 1px solid #bfdbfe;">
-        <div style="margin-bottom: 1rem;">
-          <h3 style="margin: 0 0 0.4rem; color: #1e3a8a;">🎯 1작품 즉시 발굴 & 정통무협 치환 (원스톱 실행)</h3>
-          <p style="margin: 0; font-size: 0.9rem; color: var(--text-muted);">
-            버튼 한 번으로 숨은 명작 1개를 초고속 발굴하고, 상위 모델이 정통무협 에피소드로 즉시 치환하여 클라우드 아카이브에 자동 저장합니다.
-          </p>
-        </div>
+      <div class="card" style="background: linear-gradient(to right, #f8fafc, #eff6ff); border: 1px solid #bfdbfe; padding: 0.9rem 1rem;">
+        <h3 style="margin: 0 0 0.55rem; font-size: 1rem; color: #1e3a8a;">🎯 1작품 즉시 발굴 & 정통무협 치환</h3>
 
-        <div class="responsive-discover-grid" style="display: grid; grid-template-columns: 3fr 1.5fr; gap: 1rem; align-items: end;">
+        <div class="responsive-discover-grid" style="display: grid; grid-template-columns: 3fr 1.5fr; gap: 0.6rem; align-items: end;">
           <div class="form-group" style="margin: 0;">
-            <label>원하는 발굴 테마 / 장르 / 키워드 (선택 사항)</label>
-            <input type="text" id="discover-theme" class="form-control" placeholder="예: 하이스트 케이퍼, 서부극 복수극, 심리 스릴러, 탈옥물 (비워두면 AI 추천 테마)" />
+            <label style="font-size: 0.8rem; margin-bottom: 0.25rem; display: block;">원하는 발굴 테마 / 장르 / 키워드 (선택 사항)</label>
+            <input type="text" id="discover-theme" class="form-control" style="padding: 0.5rem 0.7rem; font-size: 0.88rem;" placeholder="예: 하이스트, 서부극 복수극, 스릴러 (비워두면 AI 추천)" />
           </div>
           <div>
-            <button id="btn-discover-single" class="btn btn-primary" style="width: 100%; padding: 0.75rem;" onclick="startAutoSingle()">
+            <button id="btn-discover-single" class="btn btn-primary" style="width: 100%; padding: 0.56rem 0.8rem; font-size: 0.9rem;" onclick="startAutoSingle()">
               <span>🚀 1작품 발굴 및 무협 변환 시작</span>
             </button>
           </div>
@@ -705,61 +704,49 @@
     </section>
     -->
 
-    <!-- Tab 2: 무협 치환 아카이브 (전체 보관 + 선택 통합 내보내기 + 개별 다운로드/복사) -->
+    <!-- Tab 2: 무협 치환 아카이브 (전체 보관 + 컴팩트 통합 내보내기 + 개별 다운로드/복사) -->
     <section id="tab-all-archive" class="tab-pane">
-      <div class="master-export-box" style="margin-bottom: 1.15rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
-          <div>
-            <h3 style="margin: 0; color: #1e3a8a; font-size: 1.02rem;">📦 선택 작품 통합 내보내기</h3>
-            <p style="margin: 0.2rem 0 0; font-size: 0.82rem; color: var(--text-muted);">
-              원하는 작품을 체크해 <strong>단 하나의 통합 자료집(.md/.txt)</strong>으로 묶어 다운로드하거나 구글 드라이브에 저장하세요.
-            </p>
-          </div>
-          <span class="badge" style="background: #dbeafe; color: #1e3a8a; font-size: 0.82rem; padding: 0.32rem 0.7rem; white-space: nowrap;">
-            선택됨: <strong id="adopted-selected-count">0</strong> / 총 <span id="adopted-total-count">0</span>개
+      <div class="master-export-box" style="margin-bottom: 0.65rem; padding: 0.65rem 0.85rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; flex-wrap: nowrap;">
+          <span class="badge" style="background: #dbeafe; color: #1e3a8a; font-size: 0.78rem; padding: 0.25rem 0.55rem; white-space: nowrap;">
+            선택됨: <strong id="adopted-selected-count">0</strong> / <span id="adopted-total-count">0</span>개
           </span>
+          <div style="display: flex; gap: 0.35rem; flex-shrink: 0;">
+            <button class="btn btn-secondary btn-compact" style="padding: 0.24rem 0.55rem; font-size: 0.76rem;" onclick="toggleAdoptedSelectAll(true)">전체 선택</button>
+            <button class="btn btn-secondary btn-compact" style="padding: 0.24rem 0.55rem; font-size: 0.76rem;" onclick="toggleAdoptedSelectAll(false)">선택 해제</button>
+          </div>
         </div>
 
-        <div style="display: flex; gap: 0.45rem; margin-bottom: 0.85rem; flex-wrap: wrap;">
-          <button class="btn btn-secondary btn-compact" onclick="toggleAdoptedSelectAll(true)">전체 선택</button>
-          <button class="btn btn-secondary btn-compact" onclick="toggleAdoptedSelectAll(false)">선택 해제</button>
-        </div>
-
-        <div class="download-btn-group" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-          <button id="btn-export-md" class="btn btn-primary" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedMasterBook('md')">
-            📥 선택 통합 다운로드 (.md)
+        <div class="download-btn-group" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
+          <button id="btn-export-md" class="btn btn-primary" style="font-size: 0.8rem; padding: 0.44rem 0.4rem; white-space: nowrap; justify-content: center;" onclick="exportAdoptedMasterBook('md')">
+            📥 통합 MD
           </button>
-          <button id="btn-export-txt" class="btn btn-secondary" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedMasterBook('txt')">
-            📄 선택 통합 다운로드 (.txt)
+          <button id="btn-export-txt" class="btn btn-secondary" style="font-size: 0.8rem; padding: 0.44rem 0.4rem; white-space: nowrap; justify-content: center;" onclick="exportAdoptedMasterBook('txt')">
+            📄 통합 TXT
           </button>
-          <button id="btn-export-gdrive" class="btn btn-gdrive" style="font-size: 0.84rem; padding: 0.52rem 0.9rem;" onclick="exportAdoptedToGoogleDrive()">
-            📁 구글 드라이브 바로 저장
+          <button id="btn-export-gdrive" class="btn btn-gdrive" style="font-size: 0.8rem; padding: 0.44rem 0.4rem; white-space: nowrap; justify-content: center;" onclick="exportAdoptedToGoogleDrive()">
+            📁 드라이브
           </button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="archive-header-flex" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-          <div>
-            <h3 style="margin: 0;">📂 무협 치환 아카이브</h3>
-            <p style="margin: 0.2rem 0 0; font-size: 0.84rem; color: var(--text-muted);">
-              발굴·치환된 모든 작품이 클라우드에 자동 영구 보관됩니다. 목록에서 바로 열람·다운로드·복사할 수 있습니다.
-            </p>
-          </div>
-          <input type="text" id="all-archive-search" class="form-control" style="max-width: 260px;" placeholder="작품명/키워드 검색..." oninput="renderAllArchiveList()" />
+      <div class="card" style="padding: 0.85rem 0.9rem;">
+        <div class="archive-header-flex" style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+          <h3 style="margin: 0; font-size: 0.98rem; white-space: nowrap;">📂 무협 치환 아카이브</h3>
+          <input type="text" id="all-archive-search" class="form-control" style="max-width: 260px; padding: 0.42rem 0.7rem; font-size: 0.85rem;" placeholder="작품명/키워드 검색..." oninput="renderAllArchiveList()" />
         </div>
 
-        <!-- 📊 아카이브 매체·장르·국가 분포 통계 (접이식) -->
-        <details id="archive-stats-details" style="margin-bottom: 1rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
-          <summary style="cursor: pointer; font-weight: 700; font-size: 0.88rem; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; list-style: none;">
+        <!-- 📊 아카이브 매체·장르·국가 분포 통계 (접이식 · 컴팩트) -->
+        <details id="archive-stats-details" style="margin-bottom: 0.55rem; padding: 0.45rem 0.75rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <summary style="cursor: pointer; font-weight: 700; font-size: 0.82rem; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; list-style: none;">
             <span>📊 매체·장르·국가 분포 통계 (<span id="archive-stats-total">0</span>작품)</span>
-            <span style="font-size: 0.76rem; font-weight: 500; color: #64748b; white-space: nowrap;">펼치기 ▾</span>
+            <span style="font-size: 0.74rem; font-weight: 500; color: #64748b; white-space: nowrap;">펼치기 ▾</span>
           </summary>
-          <div style="margin-top: 0.85rem;">
-            <div style="display: flex; justify-content: flex-end; margin-bottom: 0.6rem;">
+          <div style="margin-top: 0.7rem;">
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 0.5rem;">
               <button class="btn btn-secondary btn-compact" onclick="copyArchiveStatsSummary()">📋 분포 요약 복사</button>
             </div>
-            <div id="archive-stats-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.85rem;"></div>
+            <div id="archive-stats-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.75rem;"></div>
           </div>
         </details>
 
