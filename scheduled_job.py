@@ -311,81 +311,133 @@ def drain_pipeline_attempts(pipeline, stage: str):
     save_run_trace(RUN_TRACE)
 
 
+DISCOVERY_ANGLES = [
+    "1960~1980년대 고전/레트로 시대의 덜 알려진 실존 수작 우선",
+    "1990년대~2000년대 초반 비평가 호평작 또는 컬트 매니아작 우선",
+    "유럽(프랑스·이탈리아·스페인·북유럽·동유럽) 또는 중남미 실존 작품 우선",
+    "한국·홍콩·대만·일본·동남아의 숨은 명작(단, 너무 흔한 대표작 제외) 우선",
+    "고전 희곡·단편집·중편 소설·그래픽 노블·라디오 드라마·TV 단막극 등 비주류 매체 우선",
+    "2010년대 이후 인디 게임·비주얼 노벨·TRPG 시나리오·독립 영화 실존 수작 우선",
+    "역사 실화 기반 드라마·첩보 실화·해양/항해·산악/탐험 실존 서사 우선",
+    "영국 BBC/ITV 미니시리즈, 캐나다·호주·뉴질랜드 실존 영화·드라마·소설 우선",
+]
+
+DISCOVERY_BATCH_COUNT = 5  # 1회 경량 호출당 후보 5편 일괄 탐색 (중복 소진 방지, Hydrogen 쿼터 0회)
+
+
 def discover_candidate(pipeline, all_existing_titles: list, recent_tag_counts: dict = None):
-    """1단계 발굴 + 1.5단계 검증 (경량 모델, Hydrogen 쿼터 0회). 성공 시 (work, verification), 실패 시 (None, None)"""
+    """1단계 발굴(회당 5후보) + 1.5단계 검증 (경량 모델, Hydrogen 쿼터 0회). 성공 시 (work, verification), 실패 시 (None, None)"""
     recent_tag_counts = recent_tag_counts or {}
     used_themes = set()
+    angles = list(DISCOVERY_ANGLES)
+    random.shuffle(angles)
+    stats = {
+        "attempts": 0,
+        "candidatesTotal": 0,
+        "dupBlocked": 0,
+        "franchiseBlocked": 0,
+        "pollutedBlocked": 0,
+        "verifRejected": 0,
+        "apiErrors": 0,
+    }
+
     for attempt in range(MAX_DISCOVERY_ATTEMPTS):
+        stats["attempts"] += 1
         selected_theme = pick_balanced_theme(recent_tag_counts, used_themes)
         used_themes.add(selected_theme)
-        print(f"\n>> [발굴/검증 시도 {attempt + 1}/{MAX_DISCOVERY_ATTEMPTS}] 테마: [{selected_theme}]")
+        angle_hint = angles[attempt % len(angles)]
+        themed_query = f"{selected_theme} | 탐색 관점: {angle_hint} (서로 다른 국가·시대·매체의 비중복 후보 {DISCOVERY_BATCH_COUNT}편 제시)"
+        temp = min(1.05, 0.92 + attempt * 0.02)
+        print(f"\n>> [발굴/검증 시도 {attempt + 1}/{MAX_DISCOVERY_ATTEMPTS}] 테마: [{selected_theme}] | 관점: [{angle_hint}]")
         try:
             try:
-                candidates = pipeline.discover_works(theme_or_genre=selected_theme, count=1, extra_exclude=all_existing_titles)
+                candidates = pipeline.discover_works(
+                    theme_or_genre=themed_query,
+                    count=DISCOVERY_BATCH_COUNT,
+                    extra_exclude=all_existing_titles,
+                    temperature=temp,
+                )
             finally:
                 drain_pipeline_attempts(pipeline, "step1")
             if not candidates:
                 continue
-            candidate = candidates[0]
-            cand_title = candidate.get("title", "")
-            cand_summary = candidate.get("summary", "")
-            print(f">> 발굴 후보: {cand_title} ({candidate.get('media', '')})")
 
-            # 0차 코드 레벨 제목 오염 차단 ('~가 아닌', '~대신', '~제외' 등)
-            polluted = is_polluted_title(cand_title)
-            if polluted:
-                print(f"!! [1단계 오염 제목 차단]: '{cand_title}' (사유: {polluted}) → 재탐색")
-                continue
-
-            # 1차 코드 레벨 중복 및 동일 프랜차이즈 파생작 차단
-            dup_match = is_duplicate_work(cand_title, all_existing_titles)
-            if dup_match:
-                print(f"!! [1단계 중복 작품 차단]: '{cand_title}' ↔ 기존 '{dup_match}' 중복 감지!")
-                print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다른 작품 탐색")
-                all_existing_titles.append(cand_title)
-                continue
-
-            fran_match = find_franchise_overlap(cand_title, cand_summary, all_existing_titles)
-            if fran_match:
-                print(f"!! [1단계 동일 원작 파생작 차단]: '{cand_title}' — {fran_match} → 재탐색")
-                all_existing_titles.append(cand_title)
-                continue
-
-            # 1.5단계 경량 팩트체크 및 출처/자료 좌표 확보 (경량 모델 - 고위 모델 쿼터 소모 0회)
-            print(f">> [1.5단계 팩트체크 & 서사 분석 가능여부 검증 중...] (모델: {DISCOVERY_MODEL})")
-            try:
-                verif = pipeline.verify_work_candidate(candidate)
-            finally:
-                drain_pipeline_attempts(pipeline, "step1.5")
-            if verif.get("is_valid", False):
-                canonical_cand = verif.get("canonical_title", cand_title)
-                polluted2 = is_polluted_title(canonical_cand)
-                if polluted2:
-                    print(f"!! [1.5단계 오염 제목 차단]: '{canonical_cand}' (사유: {polluted2}) → 재탐색")
+            for idx, candidate in enumerate(candidates, 1):
+                if not isinstance(candidate, dict):
                     continue
-                # 2차 코드 레벨 중복 및 동일 프랜차이즈 차단 (공식 원제 정규화 후 재검사)
-                dup_match2 = is_duplicate_work(canonical_cand, all_existing_titles)
-                if dup_match2:
-                    print(f"!! [1.5단계 중복 작품 차단]: '{canonical_cand}' ↔ 기존 '{dup_match2}' 중복 감지!")
-                    print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다른 작품 탐색")
-                    all_existing_titles.append(canonical_cand)
-                    continue
-                fran_match2 = find_franchise_overlap(canonical_cand, cand_summary, all_existing_titles)
-                if fran_match2:
-                    print(f"!! [1.5단계 동일 원작 파생작 차단]: '{canonical_cand}' — {fran_match2} → 재탐색")
-                    all_existing_titles.append(canonical_cand)
+                stats["candidatesTotal"] += 1
+                cand_title = candidate.get("title", "")
+                cand_summary = candidate.get("summary", "")
+                print(f">> 발굴 후보 ({idx}/{len(candidates)}): {cand_title} ({candidate.get('media', '')})")
+
+                # 0차 코드 레벨 제목 오염 차단 ('~가 아닌', '~대신', '~제외' 등)
+                polluted = is_polluted_title(cand_title)
+                if polluted:
+                    stats["pollutedBlocked"] += 1
+                    print(f"!! [1단계 오염 제목 차단]: '{cand_title}' (사유: {polluted}) → 다음 후보 확인")
                     continue
 
-                print(f">> [1.5단계 검증 통과! 실존 작품 및 서사 확인]: {canonical_cand}")
-                print(f"   - 창작자/원작: {verif.get('creator_or_author', '확인됨')}")
-                return candidate, verif
-            else:
-                reason = verif.get("rejection_reason", "실존 불명 또는 서사 자료 불충분")
-                print(f"!! [1.5단계 검증 탈락]: {cand_title} - 사유: {reason}")
-                print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다음 숨은 명작을 탐색합니다.")
+                # 1차 코드 레벨 중복 및 동일 프랜차이즈 파생작 차단
+                dup_match = is_duplicate_work(cand_title, all_existing_titles)
+                if dup_match:
+                    stats["dupBlocked"] += 1
+                    print(f"!! [1단계 중복 작품 차단]: '{cand_title}' ↔ 기존 '{dup_match}' 중복 감지!")
+                    print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다음 후보 확인")
+                    all_existing_titles.append(cand_title)
+                    continue
+
+                fran_match = find_franchise_overlap(cand_title, cand_summary, all_existing_titles)
+                if fran_match:
+                    stats["franchiseBlocked"] += 1
+                    print(f"!! [1단계 동일 원작 파생작 차단]: '{cand_title}' — {fran_match} → 다음 후보 확인")
+                    all_existing_titles.append(cand_title)
+                    continue
+
+                # 1.5단계 경량 팩트체크 및 출처/자료 좌표 확보 (경량 모델 - 고위 모델 쿼터 소모 0회)
+                print(f">> [1.5단계 팩트체크 & 서사 분석 가능여부 검증 중...] (모델: {DISCOVERY_MODEL})")
+                try:
+                    verif = pipeline.verify_work_candidate(candidate)
+                finally:
+                    drain_pipeline_attempts(pipeline, "step1.5")
+                if verif.get("is_valid", False):
+                    canonical_cand = verif.get("canonical_title", cand_title)
+                    polluted2 = is_polluted_title(canonical_cand)
+                    if polluted2:
+                        stats["pollutedBlocked"] += 1
+                        print(f"!! [1.5단계 오염 제목 차단]: '{canonical_cand}' (사유: {polluted2}) → 다음 후보 확인")
+                        continue
+                    # 2차 코드 레벨 중복 및 동일 프랜차이즈 차단 (공식 원제 정규화 후 재검사)
+                    dup_match2 = is_duplicate_work(canonical_cand, all_existing_titles)
+                    if dup_match2:
+                        stats["dupBlocked"] += 1
+                        print(f"!! [1.5단계 중복 작품 차단]: '{canonical_cand}' ↔ 기존 '{dup_match2}' 중복 감지!")
+                        print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다음 후보 확인")
+                        all_existing_titles.append(canonical_cand)
+                        continue
+                    fran_match2 = find_franchise_overlap(canonical_cand, cand_summary, all_existing_titles)
+                    if fran_match2:
+                        stats["franchiseBlocked"] += 1
+                        print(f"!! [1.5단계 동일 원작 파생작 차단]: '{canonical_cand}' — {fran_match2} → 다음 후보 확인")
+                        all_existing_titles.append(canonical_cand)
+                        continue
+
+                    if RUN_TRACE is not None:
+                        RUN_TRACE["discoveryStats"] = stats
+                    print(f">> [1.5단계 검증 통과! 실존 작품 및 서사 확인]: {canonical_cand}")
+                    print(f"   - 창작자/원작: {verif.get('creator_or_author', '확인됨')}")
+                    return candidate, verif
+                else:
+                    stats["verifRejected"] += 1
+                    reason = verif.get("rejection_reason", "실존 불명 또는 서사 자료 불충분")
+                    print(f"!! [1.5단계 검증 탈락]: {cand_title} - 사유: {reason}")
+                    print(f"   -> [Gemini 4 Hydrogen 쿼터 보존(0회 소모)] 즉시 폐기하고 다음 숨은 명작을 탐색합니다.")
         except Exception as e:
+            stats["apiErrors"] += 1
             print(f"!! 발굴/검증 시도 {attempt + 1} 중 일시 오류: {e}")
             time.sleep(10)
+
+    if RUN_TRACE is not None:
+        RUN_TRACE["discoveryStats"] = stats
     return None, None
 
 

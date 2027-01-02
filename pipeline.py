@@ -318,7 +318,7 @@ class StoryHunterPipeline:
         raise RuntimeError(f"모든 모델 호출 및 재시도 실패. 마지막 에러: {last_error}")
 
     # 1. 작품 발굴 및 추천
-    def discover_works(self, theme_or_genre: Optional[str] = None, count: int = 3, extra_exclude: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    def discover_works(self, theme_or_genre: Optional[str] = None, count: int = 3, extra_exclude: Optional[List[str]] = None, temperature: float = 0.95) -> List[Dict[str, Any]]:
         history = self.get_history()
         combined = []
         for t in (history + (extra_exclude or [])):
@@ -355,7 +355,7 @@ class StoryHunterPipeline:
   }
 ]
 """
-        text = self._generate_with_retry(prompt, temperature=0.8, model=DISCOVERY_MODEL)
+        text = self._generate_with_retry(prompt, temperature=temperature, model=DISCOVERY_MODEL)
         data = self._parse_json_from_response(text)
         return data if isinstance(data, list) else [data]
 
